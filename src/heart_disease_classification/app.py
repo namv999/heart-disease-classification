@@ -89,7 +89,7 @@ with summary_tab:
     cvm = metadata.get("chosen_cv_metrics", {})
     testm = metadata.get("chosen_test_metrics", {})
     st.markdown(f"**Mô hình được chọn:** {chosen}")
-    st.write("Quy tắc chọn: F1 trung bình cao nhất trong kiểm định chéo phân tầng 5-fold trên tập train.")
+    st.write("Quy tắc chọn: trong các mô hình cách mô hình F1 cao nhất không quá 1 sai số chuẩn, chọn mô hình đơn giản nhất (nested CV trên train).")
     left, right = st.columns(2)
     with left:
         st.markdown("**Cross-validation trung bình trên tập train**")
@@ -156,19 +156,14 @@ with model_tab:
     st.subheader("So sánh thuật toán và kiểm tra mô hình")
     comparison = load_comparison()
     if not comparison.empty:
-        display_cols = [
-            "model", "cv_accuracy", "cv_precision", "cv_recall", "cv_f1", "cv_roc_auc",
-            "test_accuracy", "test_precision", "test_recall", "test_f1", "test_roc_auc",
-        ]
+        display_cols = ["model", "cv_accuracy", "cv_precision", "cv_recall", "cv_f1", "cv_roc_auc"]
         display_cols = [c for c in display_cols if c in comparison.columns]
         renamed = {
             "model": "Thuật toán", "cv_accuracy": "CV Accuracy", "cv_precision": "CV Precision",
             "cv_recall": "CV Recall", "cv_f1": "CV F1", "cv_roc_auc": "CV ROC-AUC",
-            "test_accuracy": "Test Accuracy", "test_precision": "Test Precision",
-            "test_recall": "Test Recall", "test_f1": "Test F1", "test_roc_auc": "Test ROC-AUC",
         }
         st.dataframe(comparison[display_cols].rename(columns=renamed).round(3), hide_index=True, use_container_width=True)
-        st.markdown("**So sánh F1 qua 5-fold cross-validation**")
+        st.markdown("**So sánh F1 qua nested cross-validation**")
         chart_path = FIGURES_PATH / "algorithm_comparison.png"
         if chart_path.exists(): st.image(str(chart_path), use_container_width=True)
     cm_path = FIGURES_PATH / "confusion_matrix.png"
@@ -192,11 +187,6 @@ with predict_tab:
     st.subheader("Nhập thuộc tính để xem kết quả phân lớp minh họa")
     st.write("Các giá trị bên dưới dùng mã hóa của bộ dữ liệu Cleveland. Chỉ nhập dữ liệu giả định hoặc dữ liệu đã được phép sử dụng.")
     with st.form("prediction_form"):
-        nationality = st.selectbox(
-            "Quốc tịch / nhóm tham chiếu (để ghi nhận bối cảnh)",
-            ["Việt Nam", "Hoa Kỳ", "Hungary", "Thụy Sĩ", "Khác / không muốn cung cấp"],
-            help="Hiện tại quốc tịch chỉ được ghi nhận trong giao diện; mô hình chưa được huấn luyện/kiểm định theo quốc tịch nên trường này không làm thay đổi điểm mô hình."
-        )
         left, right = st.columns(2)
         with left:
             age = st.slider("Tuổi (age)", min_value=29, max_value=77, value=54)
@@ -225,10 +215,6 @@ with predict_tab:
         submitted = st.form_submit_button("Chạy mô hình minh họa", type="primary", use_container_width=True)
 
     if submitted:
-        st.info(
-            f"Nhóm tham chiếu đã chọn: **{nationality}**. Quốc tịch không được đưa vào mô hình dự đoán hiện tại; "
-            "điểm số vẫn đến từ mô hình Cleveland. Không thể suy ra cơ địa hay nguy cơ cá nhân chỉ từ quốc tịch."
-        )
         input_row = {
             "age": float(age),
             "sex": 1.0 if sex_label.startswith("Nam") else 0.0,
@@ -245,9 +231,9 @@ with predict_tab:
             "thal": float(int(thal_label.split(" ")[0])),
         }
         sample = pd.DataFrame([input_row])
-        predicted_class = int(model.predict(sample)[0])
-        class_probabilities = model.predict_proba(sample)[0]
-        model_score = float(class_probabilities[list(model.classes_).index(1)])
+        threshold = float(metadata.get("decision_threshold", 0.5))
+        model_score = float(model.predict_proba(sample)[0][list(model.classes_).index(1)])
+        predicted_class = int(model_score >= threshold)
         st.markdown("### Kết quả của mô hình")
         if predicted_class == 1:
             st.error("Mô hình xếp mẫu này vào lớp 1: *có ghi nhận bệnh* trong dữ liệu huấn luyện.")
@@ -255,6 +241,7 @@ with predict_tab:
             st.success("Mô hình xếp mẫu này vào lớp 0: *không ghi nhận bệnh* trong dữ liệu huấn luyện.")
         st.metric("Điểm mô hình cho lớp 1 (không phải xác suất lâm sàng)", f"{model_score:.1%}")
         st.caption(
+            f"Điểm từ mô hình Logistic Regression trên dữ liệu Cleveland, không phải xác suất lâm sàng. Ngưỡng phân lớp: {threshold:.2f}. "
             "Kết quả chỉ minh họa cách gọi pipeline đã huấn luyện. Giá trị đầu vào, đặc điểm quần thể, "
             "thiết bị xét nghiệm và quy trình thu thập dữ liệu có thể khác thực tế. Không dùng kết quả này "
             "để xác nhận hoặc loại trừ bệnh; hãy trao đổi với nhân viên y tế có chuyên môn."

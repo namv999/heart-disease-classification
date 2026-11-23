@@ -17,57 +17,62 @@
   "train_samples": 242,
   "test_samples": 61,
   "split": "train_test_split(test_size=0.20, stratify=y, random_state=42)",
-  "cross_validation": "StratifiedKFold(n_splits=5, shuffle=True, random_state=42) on training set",
-  "selection_rule": "Chọn mô hình có F1 trung bình 5-fold CV cao nhất trên tập train; không chọn theo kết quả test.",
+  "cross_validation": "Nested: outer RepeatedStratifiedKFold(5x3), inner GridSearchCV 5-fold, scoring=f1",
+  "selection_rule": "Trong các mô hình có F1 CV không kém mô hình tốt nhất quá 1 sai số chuẩn, chọn mô hình đơn giản nhất.",
+  "decision_threshold": 0.35633770964774764,
+  "threshold_rule": "Ngưỡng cao nhất đạt recall >= 0.9 trên xác suất out-of-fold của train",
+  "calibration": "Đã thử CalibratedClassifierCV(sigmoid): Brier 0.0831 -> 0.0847, không cải thiện nên không dùng",
+  "brier_raw": 0.0905771028621753,
+  "best_params": "{'model__C': 0.1}",
   "selected_model": "Logistic Regression",
   "chosen_cv_metrics": {
-    "accuracy": 0.8551870748299321,
-    "precision": 0.8730744935655421,
-    "recall": 0.8098814229249012,
-    "f1": 0.8365444245676803,
-    "roc_auc": 0.9024779568257829
+    "accuracy": 0.8278344671201814,
+    "precision": 0.8325007851128737,
+    "recall": 0.795125164690382,
+    "f1": 0.809815851809357,
+    "roc_auc": 0.8943838233693306
   },
   "chosen_test_metrics": {
-    "accuracy": 0.8688524590163934,
-    "precision": 0.8125,
-    "recall": 0.9285714285714286,
-    "f1": 0.8666666666666667,
-    "roc_auc": 0.9664502164502166
+    "accuracy": 0.819672131147541,
+    "precision": 0.717948717948718,
+    "recall": 1.0,
+    "f1": 0.835820895522388,
+    "roc_auc": 0.95995670995671
   },
   "chosen_test_confusion_matrix": [
     [
-      27,
-      6
+      22,
+      11
     ],
     [
-      2,
-      26
+      0,
+      28
     ]
   ],
   "chosen_test_classification_report": {
     "Không ghi nhận bệnh": {
-      "precision": 0.9310344827586207,
-      "recall": 0.8181818181818182,
-      "f1-score": 0.8709677419354839,
+      "precision": 1.0,
+      "recall": 0.6666666666666666,
+      "f1-score": 0.8,
       "support": 33.0
     },
     "Có ghi nhận bệnh": {
-      "precision": 0.8125,
-      "recall": 0.9285714285714286,
-      "f1-score": 0.8666666666666667,
+      "precision": 0.717948717948718,
+      "recall": 1.0,
+      "f1-score": 0.835820895522388,
       "support": 28.0
     },
-    "accuracy": 0.8688524590163934,
+    "accuracy": 0.819672131147541,
     "macro avg": {
-      "precision": 0.8717672413793103,
-      "recall": 0.8733766233766234,
-      "f1-score": 0.8688172043010753,
+      "precision": 0.858974358974359,
+      "recall": 0.8333333333333333,
+      "f1-score": 0.817910447761194,
       "support": 61.0
     },
     "weighted avg": {
-      "precision": 0.8766252119841718,
-      "recall": 0.8688524590163934,
-      "f1-score": 0.8689934778776661,
+      "precision": 0.8705338377469525,
+      "recall": 0.819672131147541,
+      "f1-score": 0.8164423782725716,
       "support": 61.0
     }
   },

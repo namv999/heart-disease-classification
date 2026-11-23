@@ -17,7 +17,7 @@ Nguồn chính thức: https://archive.ics.uci.edu/dataset/45/heart+disease
 
 ## 2. Thuật toán được so sánh
 
-`src/heart_disease_classification/train_model.py` so sánh 8 ứng viên bằng cùng một quy trình tiền xử lý và kiểm định chéo phân tầng 5-fold:
+`src/heart_disease_classification/train_model.py` so sánh 9 ứng viên bằng cùng một quy trình tiền xử lý, nested cross-validation và GridSearchCV:
 
 1. **Logistic Regression** - mô hình tuyến tính cho phân lớp; dễ giải thích hơn nhiều mô hình phi tuyến.
 2. **Decision Tree** - tạo các luật phân nhánh; dễ minh họa nhưng có thể overfit.
@@ -27,6 +27,7 @@ Nguồn chính thức: https://archive.ics.uci.edu/dataset/45/heart+disease
 6. **K-Nearest Neighbors** - dự đoán dựa trên nhãn của các điểm gần nhất; cần chuẩn hóa thang đo.
 7. **Gaussian Naive Bayes** - mô hình xác suất đơn giản dựa trên giả định độc lập có điều kiện.
 8. **Gradient Boosting** - xây dựng tuần tự nhiều cây yếu để cải thiện dự đoán.
+9. **Voting (LR+SVM+ET)** - soft voting lấy trung bình xác suất ba mô hình cổ điển.
 
 Tài liệu thuật toán: scikit-learn User Guide (các liên kết trong `reports/report.md`).
 
@@ -34,25 +35,25 @@ Tài liệu thuật toán: scikit-learn User Guide (các liên kết trong `repo
 
 - Giữ nguyên 303 dòng; không xóa các mẫu bị thiếu.
 - Tách train/test theo tỷ lệ 80/20, `stratify=y`, `random_state=42`.
-- Numeric: median imputation + StandardScaler. Categorical: most-frequent imputation + One-Hot Encoding.
-- Đánh giá các ứng viên bằng Stratified 5-fold CV trên tập train.
-- Chọn theo **F1 trung bình CV cao nhất**; test set không được dùng làm tiêu chí chọn mô hình.
+- Biến số được median impute và chuẩn hóa; `ca` one-hot, `oldpeak` không log. Ablation 5x5 cho F1 0,801 ± 0,046 với `ca` one-hot/no-log và 0,803 ± 0,045 với `ca` số/no-log, nên chọn cách đơn giản hơn do chênh lệch nằm trong độ lệch chuẩn.
+- Tối ưu từng ứng viên trong inner 5-fold GridSearchCV và đánh giá bằng outer RepeatedStratifiedKFold (5 folds × 3 repeats).
+- Dùng quy tắc một sai số chuẩn: trong các mô hình nằm trong 1 SE xấp xỉ của F1 CV cao nhất, chọn mô hình đơn giản nhất; test set không dùng để chọn.
 - Báo cáo Accuracy, Precision, Recall, F1, ROC-AUC, confusion matrix và ROC curve trên test.
 - Sau khi đánh giá holdout, fit lại pipeline đã chọn trên toàn bộ 303 mẫu để tạo artifact dùng trong app. Vì vậy, metric trong báo cáo là từ mô hình được đánh giá trên holdout trước khi fit lại, không phải metric đo trên chính tập đã dùng để fit artifact triển khai.
 
 ## 4. Kết quả của lần chạy đã đóng gói
 
-Mô hình được chọn: **Logistic Regression** (theo F1 CV).
+Mô hình được chọn: **Logistic Regression** (`C=1`) theo quy tắc một sai số chuẩn. Extra Trees có F1 trung bình cao nhất (0,801 ± 0,063); Logistic Regression (0,795 ± 0,060), Random Forest (0,796 ± 0,057) và KNN (0,787 ± 0,070) nằm trong 1 SE = 0,0162, nên các mô hình mạnh gần tương đương.
 
-| Chỉ số | 5-fold CV trung bình trên train | Holdout test |
+| Chỉ số | Nested CV trung bình trên train | Holdout test |
 |---|---:|---:|
-| Accuracy | 0.855 | 0.869 |
-| Precision | 0.873 | 0.813 |
-| Recall | 0.810 | 0.929 |
-| F1 | 0.837 | 0.867 |
-| ROC-AUC | 0.902 | 0.966 |
+| Accuracy | 0,815 ± 0,054 | 0,836 |
+| Precision | 0,815 ± 0,082 | 0,737 |
+| Recall | 0,783 ± 0,084 | 1,000 |
+| F1 | 0,795 ± 0,060 | 0,848 |
+| ROC-AUC | 0,886 ± 0,047 | 0,968 |
 
-Confusion matrix trên tập test, theo thứ tự `[[TN, FP], [FN, TP]]`: `[[27, 6], [2, 26]]`.
+Ngưỡng phân lớp 0,2851 được chọn từ xác suất OOF trên train để đạt recall mục tiêu 0,90. Brier test là 0,0831 trước và 0,0847 sau hiệu chuẩn, không cải thiện trong lần chia này. Confusion matrix holdout `[[TN, FP], [FN, TP]]`: `[[23, 10], [0, 28]]`.
 
 Tập test chỉ có 61 mẫu, do đó các chỉ số là ước lượng không ổn định và có thể thay đổi với cách chia khác. Không xem ROC-AUC cao là bằng chứng mô hình đã hiệu chuẩn tốt hoặc đủ năng lực lâm sàng.
 
@@ -111,9 +112,9 @@ heart-disease-classification/
 - Kết quả app không thay thế hỏi bệnh, thăm khám, xét nghiệm hay ý kiến của bác sĩ.
 
 
-## Bản cập nhật: phân tích đa cohort và trường quốc tịch
+## Bản cập nhật: phân tích đa cohort và nested CV
 
 - Tab **Khám phá dữ liệu** hiển thị audit bốn tập processed Cleveland, Hungary, Switzerland và VA Long Beach.
-- Form dự đoán có trường quốc tịch/nhóm tham chiếu. Trường này chỉ để ghi nhận bối cảnh, **không ảnh hưởng dự đoán** trong phiên bản hiện tại.
-- Xem `reports/report.md` mục 10–12 và `reports/results/multi_cohort_dataset_audit.csv` để biết quy mô, tỷ lệ nhãn và mức thiếu dữ liệu từng tập.
+- Trường quốc tịch đã bị bỏ khỏi form vì không có dữ liệu phù hợp để huấn luyện hoặc kiểm định.
+- Xem `reports/report.md` mục 10–11 và `reports/results/multi_cohort_dataset_audit.csv` để biết quy mô, tỷ lệ nhãn và mức thiếu dữ liệu từng tập.
 - Mô hình chính vẫn dùng Cleveland; chưa được kiểm định đa quốc gia hoặc lâm sàng.

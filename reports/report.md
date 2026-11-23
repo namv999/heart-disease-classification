@@ -43,7 +43,7 @@ Không thấy chỉ báo thiếu ở các cột đầu vào khác. Tệp có t�
 
 ## 2. Tìm hiểu các thuật toán phân lớp
 
-Phân lớp có giám sát học mối quan hệ giữa thuộc tính đầu vào `X` và nhãn rời rạc `y`. Dự án đánh giá 8 ứng viên:
+Phân lớp có giám sát học mối quan hệ giữa thuộc tính đầu vào `X` và nhãn rời rạc `y`. Dự án đánh giá 9 ứng viên:
 
 1. **Logistic Regression:** mô hình tuyến tính ước lượng xác suất thuộc lớp dương qua hàm logistic; cách cài đặt của scikit-learn hỗ trợ phân lớp nhị phân và đa lớp. Ưu điểm tương đối dễ giải thích, thời gian huấn luyện nhanh; hạn chế là ranh giới mặc định tuyến tính theo đặc trưng đã biến đổi [3].
 2. **Decision Tree:** học các quy tắc phân nhánh trên thuộc tính. Dễ minh họa, nhưng cây sâu có thể khớp quá mức với tập huấn luyện [4].
@@ -53,6 +53,7 @@ Phân lớp có giám sát học mối quan hệ giữa thuộc tính đầu và
 6. **K-Nearest Neighbors (KNN):** gán nhãn theo các mẫu huấn luyện gần nhất; nhạy với thang đo và tham số `k`, vì thế dùng StandardScaler cho biến số [7].
 7. **Gaussian Naive Bayes:** mô hình xác suất dựa trên giả định độc lập có điều kiện giữa các đặc trưng; gọn nhẹ nhưng giả định này có thể không phản ánh cấu trúc dữ liệu thật [8].
 8. **Gradient Boosting:** huấn luyện tuần tự các mô hình yếu, ở đây là các cây, để cải thiện sai số dự đoán [5].
+9. **Voting (LR+SVM+ET):** soft voting lấy trung bình xác suất từ Logistic Regression, SVM và Extra Trees.
 
 Không thể xác định thuật toán tốt nhất một cách chung cho mọi dữ liệu. Do đó, dự án dùng cùng tập train, cùng quy trình xử lý dữ liệu và cùng các thước đo để so sánh thực nghiệm.
 
@@ -63,16 +64,17 @@ Không thể xác định thuật toán tốt nhất một cách chung cho mọi
 - Đọc `?` thành giá trị thiếu, chuyển kiểu dữ liệu về số.
 - Tách `num` khỏi X, sau đó tạo `y = 1` nếu `num > 0`, ngược lại `y = 0`.
 - Không xóa 6 dòng có giá trị thiếu. Median imputation được dùng cho biến liên tục; most-frequent imputation cho biến phân loại.
-- Với biến liên tục (`age`, `trestbps`, `chol`, `thalach`, `oldpeak`), dùng `StandardScaler` để đưa về thang đo phù hợp cho Logistic Regression, SVM và KNN.
-- Với biến phân loại, dùng `OneHotEncoder(handle_unknown="ignore")`; điều này tránh áp đặt thứ tự số học sai lên các mã danh mục.
+- Với biến số `age`, `trestbps`, `chol`, `thalach`, dùng median imputation và `StandardScaler`; `oldpeak` cũng được median impute và scale nhưng không log-transform.
+- `ca` được One-Hot Encoding như biến phân loại. Lựa chọn này cùng với việc không log `oldpeak` dựa trên ablation 5x5: bốn biến thể F1 lần lượt là 0,801 ± 0,046 (ca one-hot/no log), 0,799 ± 0,051 (one-hot/log), 0,803 ± 0,045 (ca numeric/no log), 0,800 ± 0,041 (numeric/log). Chênh lệch rất nhỏ so với độ lệch chuẩn, nên dùng cách đơn giản hơn: one-hot và không log.
+- Với biến phân loại, dùng `OneHotEncoder(handle_unknown="ignore", drop="if_binary")`; điều này tránh áp đặt thứ tự số học sai lên các mã danh mục, đồng thời lược cột dư ở biến nhị phân.
 - Toàn bộ các bước tiền xử lý đặt trong `Pipeline`/`ColumnTransformer`, vì vậy imputer và scaler được fit bên trong từng fold, hạn chế rò rỉ dữ liệu.
 
 ### 3.2. Chia dữ liệu và chọn mô hình
 
 - Tập huấn luyện: 80% (242 mẫu); tập kiểm tra giữ riêng: 20% (61 mẫu).
 - Chia bằng `train_test_split`, `stratify=y`, `random_state=42` để giữ gần đúng tỷ lệ hai lớp và tái lập kết quả.
-- Trên tập train, chạy `StratifiedKFold` với 5 fold; ghi nhận mean và độ lệch chuẩn cho Accuracy, Precision, Recall, F1 và ROC-AUC.
-- Chọn mô hình có **F1 trung bình cross-validation cao nhất**; tie-break theo ROC-AUC rồi Recall. Tập test không được dùng làm tiêu chí chọn mô hình.
+- Trên tập train, dùng nested CV: outer `RepeatedStratifiedKFold(5 folds × 3 repeats)` để ước lượng hiệu năng; inner `GridSearchCV` với `StratifiedKFold(5 folds)` tối ưu F1. Báo cáo mean và độ lệch chuẩn của Accuracy, Precision, Recall, F1 và ROC-AUC trên 15 outer folds.
+- Dùng quy tắc một sai số chuẩn: từ các mô hình nằm trong một SE xấp xỉ của F1 cao nhất, chọn mô hình đơn giản nhất theo thứ tự đã khai báo. SE được ước lượng bằng độ lệch chuẩn/√15; các fold lặp không hoàn toàn độc lập nên đây là quy tắc thực dụng, không phải kiểm định chính thức. Tập test không dùng để chọn mô hình.
 - Sau đánh giá holdout, mô hình đã chọn được fit lại trên toàn bộ dữ liệu để tạo file phục vụ ứng dụng. Các chỉ số holdout dưới đây là từ mô hình chỉ fit trên tập train trước khi refit, không phải hiệu suất được đo trên dữ liệu dùng để fit artifact cuối cùng.
 
 ### 3.3. Các thước đo đánh giá
@@ -116,49 +118,54 @@ Biểu đồ được sinh tự động trong `reports/figures/`:
 - `correlation_heatmap.png`: ma trận tương quan khám phá.
 - `algorithm_comparison.png`: so sánh F1 CV giữa các thuật toán.
 - `confusion_matrix.png` và `roc_curve.png`: kiểm tra mô hình trên tập test.
-- `logistic_coefficients.png`: hệ số của Logistic Regression sau tiền xử lý; không mang ý nghĩa quan hệ nhân quả.
+- `permutation_importance.csv`: độ quan trọng hoán vị của các thuộc tính gốc trên holdout; độ bất định cao do cỡ mẫu nhỏ.
 
 ## 5. Kết quả so sánh mô hình
 
-### 5.1. Cross-validation trên tập train
+### 5.1. Nested cross-validation trên tập train
 
-| Thuật toán | CV Accuracy | CV Precision | CV Recall | CV F1 | CV ROC-AUC |
+| Thuật toán | Accuracy | Precision | Recall | F1 | ROC-AUC |
 |---|---:|---:|---:|---:|---:|
-| Logistic Regression | 0,855 | 0,873 | 0,810 | **0,837** | 0,902 |
-| Extra Trees | 0,826 | 0,809 | 0,819 | 0,810 | **0,904** |
-| SVM (RBF) | 0,822 | 0,826 | 0,792 | 0,805 | 0,888 |
-| K-Nearest Neighbors | 0,818 | 0,827 | 0,766 | 0,794 | 0,872 |
-| Random Forest | 0,806 | 0,797 | 0,783 | 0,784 | 0,897 |
-| Gradient Boosting | 0,798 | 0,772 | 0,792 | 0,781 | 0,857 |
-| Gaussian Naive Bayes | 0,744 | 0,705 | 0,846 | 0,749 | 0,877 |
-| Decision Tree | 0,694 | 0,663 | 0,693 | 0,675 | 0,795 |
+| Extra Trees | 0,820 ± 0,055 | 0,810 ± 0,070 | 0,798 ± 0,087 | **0,801 ± 0,063** | 0,903 ± 0,044 |
+| Random Forest | 0,815 ± 0,049 | 0,807 ± 0,063 | 0,789 ± 0,080 | 0,796 ± 0,057 | 0,895 ± 0,046 |
+| Logistic Regression | 0,815 ± 0,054 | 0,815 ± 0,082 | 0,783 ± 0,084 | 0,795 ± 0,060 | 0,886 ± 0,047 |
+| K-Nearest Neighbors | 0,811 ± 0,057 | 0,816 ± 0,081 | 0,768 ± 0,098 | 0,787 ± 0,070 | 0,867 ± 0,043 |
+| SVM (RBF) | 0,799 ± 0,055 | 0,784 ± 0,074 | 0,783 ± 0,085 | 0,780 ± 0,062 | 0,887 ± 0,043 |
+| Voting (LR+SVM+ET) | 0,800 ± 0,050 | 0,796 ± 0,076 | 0,771 ± 0,082 | 0,779 ± 0,055 | 0,894 ± 0,043 |
+| Gaussian Naive Bayes | 0,789 ± 0,050 | 0,767 ± 0,090 | 0,798 ± 0,100 | 0,776 ± 0,055 | 0,868 ± 0,058 |
+| Gradient Boosting | 0,785 ± 0,046 | 0,773 ± 0,049 | 0,753 ± 0,095 | 0,760 ± 0,061 | 0,864 ± 0,048 |
+| Decision Tree | 0,756 ± 0,059 | 0,747 ± 0,085 | 0,726 ± 0,086 | 0,732 ± 0,061 | 0,813 ± 0,058 |
 
-**Lý do chọn Logistic Regression:** F1 cross-validation cao nhất (0,837), Accuracy CV cũng cao nhất (0,855), trong khi ROC-AUC 0,902 gần mức cao nhất của Extra Trees (0,904). Với dữ liệu nhỏ, ưu điểm tương đối dễ diễn giải và ít phức tạp hơn là lý do bổ sung để ưu tiên mô hình này cho bản demo. Đây không khẳng định nó luôn tốt hơn các mô hình khác trên dữ liệu mới.
+Extra Trees có F1 trung bình cao nhất (0,801 ± 0,063), nhưng các mô hình mạnh nằm trong vùng một sai số chuẩn. Sai số chuẩn của F1 đứng đầu là 0,062607/√15 = 0,016165; các mô hình trong ngưỡng gồm Extra Trees, Random Forest, Logistic Regression và KNN. Áp dụng quy tắc một sai số chuẩn cùng thứ tự độ đơn giản chọn **Logistic Regression** (C=1), thay vì chọn máy móc dòng F1 cao nhất. Điều này không khẳng định LR có hiệu năng tốt hơn các mô hình còn lại.
 
-### 5.2. Đánh giá trên tập test 61 mẫu
+### 5.2. Ngưỡng, hiệu chuẩn và holdout test
 
-| Chỉ số | Kết quả |
+Ngưỡng chọn là **0,2851**, tức ngưỡng cao nhất đạt recall mục tiêu 0,90 trên xác suất out-of-fold của train. Mô hình hiệu chuẩn sigmoid được fit trên train; Brier score trên holdout thay đổi từ **0,0831** (điểm thô) lên **0,0847** (điểm hiệu chuẩn), tức không cải thiện trong lần chia này. Đây là đánh giá trên 61 mẫu và không chứng minh hiệu chuẩn ngoài Cleveland.
+
+| Chỉ số | Kết quả test |
 |---|---:|
-| Accuracy | **0,869 (86,9%)** |
-| Precision | **0,813 (81,3%)** |
-| Recall/Sensitivity | **0,929 (92,9%)** |
-| F1 | **0,867 (86,7%)** |
-| ROC-AUC | **0,966** |
+| Accuracy | 0,836 (83,6%) |
+| Precision | 0,737 (73,7%) |
+| Recall/Sensitivity | 1,000 (100%) |
+| F1 | 0,848 (84,8%) |
+| ROC-AUC | 0,968 |
 
 Confusion matrix, hàng là nhãn thật và cột là nhãn dự đoán (`[[TN, FP], [FN, TP]]`):
 
 | | Dự đoán 0 | Dự đoán 1 |
 |---|---:|---:|
-| Thực tế 0 | 27 | 6 |
-| Thực tế 1 | 2 | 26 |
+| Thực tế 0 | 23 | 10 |
+| Thực tế 1 | 0 | 28 |
 
-Trong 61 mẫu test, mô hình phân loại đúng 53 mẫu, gồm 27 mẫu lớp 0 và 26 mẫu lớp 1; nhầm 6 mẫu lớp 0 thành lớp 1 và bỏ sót 2 mẫu lớp 1. Do test set nhỏ, thay đổi vài mẫu có thể làm các chỉ số biến động mạnh. Recall cao ở lần chia này không đảm bảo hiệu năng tương tự ở quần thể khác.
+Recall đạt 1,0 ở holdout này nhưng đi cùng 10 false positive trong 33 mẫu âm tính. Tập test nhỏ nên các chỉ số có thể biến động đáng kể; không suy rộng các con số này sang quần thể khác.
+
+`reports/results/permutation_importance.csv` ghi permutation importance theo F1 trên holdout ở các thuộc tính gốc. Với chỉ 61 mẫu, độ lệch chuẩn lớn; không biến nào vượt rõ hai lần độ lệch chuẩn (ca chỉ sát ngưỡng), nên chưa có cơ sở kết luận chắc chắn về biến quan trọng.
 
 ## 6. Lưu mô hình và xây dựng ứng dụng
 
 ### 6.1. Mô hình lưu
 
-Artifact `models/heart_disease_pipeline.joblib` là toàn bộ pipeline gồm imputer, scaler, One-Hot Encoder và Logistic Regression đã fit lại trên 303 dòng. Lưu cả pipeline giúp app áp dụng cùng phép biến đổi như lúc huấn luyện. Việc tải file joblib chỉ nên thực hiện với artifact tin cậy do thư viện pickle/joblib có rủi ro thực thi mã khi nạp file không tin cậy.
+Artifact `models/heart_disease_pipeline.joblib` là toàn bộ calibrator sigmoid bọc pipeline Logistic Regression đã fit bằng 5-fold calibration CV trên 303 dòng. Lưu cả pipeline giúp app áp dụng cùng phép biến đổi như lúc huấn luyện. Việc tải file joblib chỉ nên thực hiện với artifact tin cậy do thư viện pickle/joblib có rủi ro thực thi mã khi nạp file không tin cậy.
 
 ### 6.2. App minh họa
 
@@ -166,8 +173,8 @@ Artifact `models/heart_disease_pipeline.joblib` là toàn bộ pipeline gồm im
 
 1. **Tổng quan:** quy mô dữ liệu, mô hình đã chọn, metric cross-validation và test.
 2. **Khám phá dữ liệu:** xem một phần dữ liệu và biểu đồ EDA.
-3. **Đánh giá mô hình:** bảng so sánh 8 thuật toán, confusion matrix, ROC curve, hệ số mô hình.
-4. **Thử dự đoán minh họa:** nhập 13 thuộc tính theo mã hóa của bộ dữ liệu và gọi `predict`/`predict_proba` từ pipeline đã lưu.
+3. **Đánh giá mô hình:** bảng so sánh 9 thuật toán, confusion matrix, ROC curve, hệ số mô hình.
+4. **Thử dự đoán minh họa:** nhập 13 thuộc tính theo mã hóa của bộ dữ liệu và gọi `predict_proba` rồi áp dụng ngưỡng đã chọn từ pipeline đã lưu.
 
 Streamlit hỗ trợ tạo ứng dụng dữ liệu tương tác bằng Python và chạy cục bộ bằng lệnh `streamlit run src/heart_disease_classification/app.py` [11].
 
@@ -186,7 +193,7 @@ Nếu chỉ muốn mở app dùng artifact đã đóng gói, có thể bỏ qua 
 
 ## 7. Kết luận và hướng cải thiện
 
-Dự án đã xây dựng quy trình machine learning có thể tái lập từ dữ liệu đến app. Trong lần chạy hiện tại, Logistic Regression đứng đầu theo F1 trung bình qua 5-fold CV; trên holdout test, mô hình đạt accuracy 86,9% và recall 92,9%. Các giá trị này chỉ đánh giá khả năng phân lớp trên cách chia của bộ dữ liệu, không phải xác nhận mô hình có giá trị lâm sàng.
+Dự án đã xây dựng quy trình machine learning có thể tái lập từ dữ liệu đến app. Trong lần chạy hiện tại, quy tắc một sai số chuẩn chọn Logistic Regression; Extra Trees có F1 nested CV trung bình cao nhất, nhưng các mô hình mạnh gần tương đương. Với ngưỡng 0,2851, mô hình đạt accuracy 83,6% và recall 100% trên holdout test. Các giá trị này chỉ đánh giá khả năng phân lớp trên cách chia của bộ dữ liệu, không phải xác nhận mô hình có giá trị lâm sàng.
 
 Hướng cải thiện phù hợp nếu tiếp tục phát triển:
 
@@ -228,20 +235,11 @@ Tổng cộng bốn tập có **920 mẫu**. Tỷ lệ `num > 0` khác biệt đ
 
 Mô hình và các chỉ số đánh giá chính vẫn giữ nguyên thiết lập Cleveland để duy trì tính tái lập và tránh đưa ra tuyên bố hiệu năng mới khi chưa thiết kế/kiểm định thí nghiệm đa tập phù hợp. Phân tích bốn tập hiện được dùng cho **tổng quan dữ liệu**, chưa phải một mô hình đã được huấn luyện và xác thực đa quốc gia. Trộn các tập có thể gây rò rỉ nguồn/quần thể, lệch phân phối, thiếu dữ liệu không đồng đều và khác biệt quy trình đo lường. Bước tiếp theo đúng về phương pháp là đánh giá ngoài mẫu theo từng cohort (train trên cohort này, test trên cohort khác), báo cáo khoảng tin cậy và hiệu chuẩn, thay vì chỉ báo cáo một điểm số gộp.
 
-## 11. Quốc tịch trong giao diện: có ghi nhận nhưng không dùng như đại diện cho cơ địa
+## 11. Những gì đã cập nhật trong phiên bản này
 
-Form dự đoán đã bổ sung trường **Quốc tịch / nhóm tham chiếu** để ghi nhận bối cảnh người dùng. Trong phiên bản hiện tại, trường này **không được đưa vào pipeline và không làm thay đổi kết quả mô hình**. Lý do: bộ dữ liệu không có trường quốc tịch đáng tin cậy cho từng cá nhân và bốn cohort không đại diện đầy đủ cho các quốc tịch/dân số. Gán quốc tịch từ nguồn dữ liệu cũng không đồng nghĩa quốc tịch là nguyên nhân sinh học.
-
-Để nghiên cứu khác biệt giữa quần thể một cách có trách nhiệm, cần dữ liệu đại diện và được phép sử dụng, định nghĩa rõ biến dân số/nguồn gốc, đánh giá riêng độ nhạy, độ đặc hiệu, calibration và sai số theo nhóm, đồng thời có kiểm định lâm sàng. Không nên thay đổi ngưỡng hay đưa ra lời khuyên cá nhân chỉ dựa trên quốc tịch.
-
-## 12. Những gì đã cập nhật trong phiên bản này
-
-- Thêm bảng audit dữ liệu bốn cohort vào tab **Khám phá dữ liệu** của Streamlit.
-- Thêm lựa chọn quốc tịch/nhóm tham chiếu vào form; giao diện giải thích rõ trường này chỉ là metadata, không ảnh hưởng điểm mô hình.
-- Thêm `reports/results/multi_cohort_dataset_audit.csv` và `reports/results/multi_cohort_dataset_audit.json`.
-- Giữ nguyên mô hình Cleveland và các metric hiện có; không bịa thêm kết quả đánh giá đa quốc gia.
-- Các giới hạn y tế được nhắc lại: điểm mô hình không phải xác suất lâm sàng, và app chỉ dùng cho học tập/minh họa.
-
-
-
-
+- Dùng nested CV với tuning siêu tham số cho 9 thuật toán, có thêm soft voting.
+- Chọn tiền xử lý qua ablation, hiệu chuẩn sigmoid và chọn ngưỡng theo recall mục tiêu bằng xác suất OOF của train.
+- Báo cáo permutation importance trên thuộc tính gốc và chỉ số Brier trước/sau hiệu chuẩn.
+- Bỏ trường quốc tịch khỏi form vì không có dữ liệu quốc tịch phù hợp để huấn luyện hoặc kiểm định.
+- Giữ audit mô tả bốn cohort UCI; mô hình chính vẫn dùng Cleveland và chưa được kiểm định đa quốc gia hoặc lâm sàng.
+- Các giới hạn y tế được nhắc lại: điểm mô hình không phải xác suất lâm sàng, app chỉ dùng cho học tập/minh họa.

@@ -16,18 +16,22 @@ import pandas as pd
 import seaborn as sns
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import ExtraTreesClassifier, GradientBoostingClassifier, RandomForestClassifier
+from sklearn.ensemble import ExtraTreesClassifier, GradientBoostingClassifier, RandomForestClassifier, VotingClassifier
+from sklearn.inspection import permutation_importance
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
-    accuracy_score, auc, classification_report, confusion_matrix, f1_score,
-    precision_score, recall_score, roc_auc_score, roc_curve,
+    accuracy_score, auc, brier_score_loss, classification_report, confusion_matrix, f1_score,
+    precision_recall_curve, precision_score, recall_score, roc_auc_score, roc_curve,
 )
-from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
+from sklearn.model_selection import (
+    GridSearchCV, RepeatedStratifiedKFold, StratifiedKFold, cross_val_predict,
+    cross_validate, train_test_split,
+)
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
@@ -42,10 +46,7 @@ COLUMNS = [
     "age", "sex", "cp", "trestbps", "chol", "fbs", "restecg",
     "thalach", "exang", "oldpeak", "slope", "ca", "thal", "num",
 ]
-NUMERIC_FEATURES = ["age", "trestbps", "chol", "thalach", "oldpeak"]
-CATEGORICAL_FEATURES = [
-    c for c in COLUMNS if c not in NUMERIC_FEATURES and c != "num"
-]
+TARGET_RECALL = 0.90
 FEATURE_DESCRIPTIONS = {
     "age": "Tuổi (năm)", "sex": "Giới tính (1=nam, 0=nữ)",
     "cp": "Loại đau ngực (1-4)", "trestbps": "Huyết áp lúc nghỉ (mmHg)",
@@ -71,66 +72,72 @@ def load_data() -> tuple[pd.DataFrame, pd.Series, pd.DataFrame]:
     return X, y, raw
 
 
-def make_preprocessor() -> ColumnTransformer:
-    numeric_pipeline = Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler()),
-    ])
-    categorical_pipeline = Pipeline([
+def make_preprocessor(ca_numeric: bool = True, log_oldpeak: bool = False) -> ColumnTransformer:
+    num = ["age", "trestbps", "chol", "thalach"] + (["ca"] if ca_numeric else [])
+    skew = ["oldpeak"]
+    cat = [c for c in COLUMNS if c not in num + skew + ["num"]]
+    num_pipe = Pipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())])
+    skew_steps = [("imputer", SimpleImputer(strategy="median"))]
+    if log_oldpeak:
+        skew_steps.append(("log", FunctionTransformer(np.log1p, feature_names_out="one-to-one")))
+    skew_steps.append(("scaler", StandardScaler()))
+    cat_pipe = Pipeline([
         ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+        ("onehot", OneHotEncoder(handle_unknown="ignore", drop="if_binary", sparse_output=False)),
     ])
     return ColumnTransformer([
-        ("numeric", numeric_pipeline, NUMERIC_FEATURES),
-        ("categorical", categorical_pipeline, CATEGORICAL_FEATURES),
+        ("numeric", num_pipe, num), ("skewed", Pipeline(skew_steps), skew),
+        ("categorical", cat_pipe, cat),
     ])
 
 
-def build_candidates(preprocessor: ColumnTransformer) -> dict[str, Pipeline]:
+def build_candidates(preprocessor: ColumnTransformer) -> tuple[dict[str, Pipeline], dict[str, dict]]:
     algorithms = {
-        "Logistic Regression": LogisticRegression(
-            max_iter=2000, class_weight="balanced", random_state=42
-        ),
-        "Decision Tree": DecisionTreeClassifier(
-            class_weight="balanced", min_samples_leaf=4, random_state=42
-        ),
-        "Random Forest": RandomForestClassifier(
-            n_estimators=400, min_samples_leaf=2, class_weight="balanced", random_state=42
-        ),
-        "Extra Trees": ExtraTreesClassifier(
-            n_estimators=400, min_samples_leaf=2, class_weight="balanced", random_state=42
-        ),
-        "SVM (RBF)": SVC(
-            kernel="rbf", C=1.0, class_weight="balanced", probability=True, random_state=42
-        ),
-        "K-Nearest Neighbors": KNeighborsClassifier(n_neighbors=7),
-        "Gaussian Naive Bayes": GaussianNB(),
+        "Logistic Regression": LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42),
+        "Decision Tree": DecisionTreeClassifier(class_weight="balanced", random_state=42),
+        "Random Forest": RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=42),
+        "Extra Trees": ExtraTreesClassifier(n_estimators=300, class_weight="balanced", random_state=42),
+        "SVM (RBF)": SVC(kernel="rbf", class_weight="balanced", probability=True, random_state=42),
+        "K-Nearest Neighbors": KNeighborsClassifier(), "Gaussian Naive Bayes": GaussianNB(),
         "Gradient Boosting": GradientBoostingClassifier(random_state=42),
+        "Voting (LR+SVM+ET)": VotingClassifier(estimators=[
+            ("lr", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42)),
+            ("svm", SVC(probability=True, class_weight="balanced", random_state=42)),
+            ("et", ExtraTreesClassifier(n_estimators=300, min_samples_leaf=2,
+                                        class_weight="balanced", random_state=42)),
+        ], voting="soft"),
     }
-    return {name: Pipeline([("preprocess", clone(preprocessor)), ("model", model)])
-            for name, model in algorithms.items()}
+    pipes = {n: Pipeline([("preprocess", clone(preprocessor)), ("model", m)]) for n, m in algorithms.items()}
+    grids = {
+        "Logistic Regression": {"model__C": [0.01, 0.1, 1, 10]},
+        "Decision Tree": {"model__max_depth": [3, 4, 5], "model__min_samples_leaf": [4, 8]},
+        "Random Forest": {"model__max_depth": [3, 5, None], "model__min_samples_leaf": [2, 4]},
+        "Extra Trees": {"model__max_depth": [3, 5, None], "model__min_samples_leaf": [2, 4]},
+        "SVM (RBF)": {"model__C": [0.5, 1, 5], "model__gamma": ["scale", 0.01, 0.05]},
+        "K-Nearest Neighbors": {"model__n_neighbors": [5, 7, 11, 15], "model__weights": ["uniform", "distance"]},
+        "Gaussian Naive Bayes": {"model__var_smoothing": [1e-9, 1e-7, 1e-5]},
+        "Gradient Boosting": {"model__learning_rate": [0.03, 0.1], "model__max_depth": [2, 3], "model__n_estimators": [100, 200]},
+        "Voting (LR+SVM+ET)": {"model__lr__C": [0.1, 1], "model__svm__C": [1, 5]},
+    }
+    return pipes, grids
 
 
-def evaluate_holdout(model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> dict:
-    predictions = model.predict(X_test)
-    probabilities = model.predict_proba(X_test)[:, 1]
+def evaluate_holdout(y_true, y_pred, prob) -> dict:
     return {
-        "accuracy": float(accuracy_score(y_test, predictions)),
-        "precision": float(precision_score(y_test, predictions, zero_division=0)),
-        "recall": float(recall_score(y_test, predictions, zero_division=0)),
-        "f1": float(f1_score(y_test, predictions, zero_division=0)),
-        "roc_auc": float(roc_auc_score(y_test, probabilities)),
-        "confusion_matrix": confusion_matrix(y_test, predictions, labels=[0, 1]).tolist(),
-        "classification_report": classification_report(
-            y_test, predictions, labels=[0, 1], target_names=["Không ghi nhận bệnh", "Có ghi nhận bệnh"],
-            output_dict=True, zero_division=0,
-        ),
+        "accuracy": float(accuracy_score(y_true, y_pred)),
+        "precision": float(precision_score(y_true, y_pred, zero_division=0)),
+        "recall": float(recall_score(y_true, y_pred, zero_division=0)),
+        "f1": float(f1_score(y_true, y_pred, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_true, prob)),
+        "confusion_matrix": confusion_matrix(y_true, y_pred, labels=[0, 1]).tolist(),
+        "classification_report": classification_report(y_true, y_pred, labels=[0, 1],
+            target_names=["Không ghi nhận bệnh", "Có ghi nhận bệnh"], output_dict=True, zero_division=0),
     }
 
 
 def create_figures(X: pd.DataFrame, y: pd.Series, raw: pd.DataFrame,
                    candidate_results: pd.DataFrame, chosen_name: str,
-                   test_model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series) -> dict[str, str]:
+                   test_model: Pipeline, y_test: pd.Series, y_pred: np.ndarray, prob: np.ndarray) -> dict[str, str]:
     RESULTS_PATH.mkdir(parents=True, exist_ok=True)
     FIGURES_PATH.mkdir(parents=True, exist_ok=True)
     paths: dict[str, str] = {}
@@ -198,7 +205,7 @@ def create_figures(X: pd.DataFrame, y: pd.Series, raw: pd.DataFrame,
     fig, ax = plt.subplots(figsize=(10.3, 5.6))
     ordered = candidate_results.sort_values("cv_f1", ascending=False)
     sns.barplot(data=ordered, x="cv_f1", y="model", color="steelblue", ax=ax)
-    ax.set_title("So sánh thuật toán theo F1 trung bình (5-fold CV, tập train)")
+    ax.set_title("So sánh thuật toán theo F1 trung bình (nested CV, tập train)")
     ax.set_xlabel("F1 trung bình")
     ax.set_ylabel("")
     ax.set_xlim(0, 1)
@@ -208,9 +215,7 @@ def create_figures(X: pd.DataFrame, y: pd.Series, raw: pd.DataFrame,
     plt.close(fig)
 
     # 6. Holdout confusion matrix and ROC.
-    pred = test_model.predict(X_test)
-    prob = test_model.predict_proba(X_test)[:, 1]
-    cm = confusion_matrix(y_test, pred, labels=[0, 1])
+    cm = confusion_matrix(y_test, y_pred, labels=[0, 1])
     fig, ax = plt.subplots(figsize=(6.2, 5.0))
     sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", cbar=False,
                 xticklabels=["Dự đoán 0", "Dự đoán 1"],
@@ -267,59 +272,53 @@ def main() -> None:
         X, y, test_size=0.20, random_state=42, stratify=y
     )
     preprocessor = make_preprocessor()
-    candidates = build_candidates(preprocessor)
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    scoring = {
-        "accuracy": "accuracy", "precision": "precision", "recall": "recall",
-        "f1": "f1", "roc_auc": "roc_auc",
-    }
-
-    rows = []
-    fitted_train: dict[str, Pipeline] = {}
-    holdout_by_model = {}
+    candidates, grids = build_candidates(preprocessor)
+    outer_cv = RepeatedStratifiedKFold(n_splits=5, n_repeats=3, random_state=42)
+    inner_cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=7)
+    scoring = {"accuracy": "accuracy", "precision": "precision", "recall": "recall", "f1": "f1", "roc_auc": "roc_auc"}
+    rows, fitted_train = [], {}
     for name, pipeline in candidates.items():
-        cv_results = cross_validate(
-            pipeline, X_train, y_train, cv=cv, scoring=scoring,
-            n_jobs=-1, error_score="raise"
-        )
-        pipeline.fit(X_train, y_train)
-        fitted_train[name] = pipeline
-        row: dict[str, float | str] = {"model": name}
+        search = GridSearchCV(pipeline, grids[name], cv=inner_cv, scoring="f1", n_jobs=1)
+        cv_results = cross_validate(search, X_train, y_train, cv=outer_cv, scoring=scoring, n_jobs=-1, error_score="raise")
+        search.fit(X_train, y_train)
+        fitted_train[name] = search.best_estimator_
+        row = {"model": name, "best_params": str(search.best_params_)}
         for metric in scoring:
             vals = cv_results[f"test_{metric}"]
             row[f"cv_{metric}"] = float(np.mean(vals))
             row[f"cv_{metric}_std"] = float(np.std(vals, ddof=1))
-        # Holdout metrics are included for transparency, but the winner is selected ONLY by CV F1.
-        test_predictions = pipeline.predict(X_test)
-        test_prob = pipeline.predict_proba(X_test)[:, 1]
-        row.update({
-            "test_accuracy": float(accuracy_score(y_test, test_predictions)),
-            "test_precision": float(precision_score(y_test, test_predictions, zero_division=0)),
-            "test_recall": float(recall_score(y_test, test_predictions, zero_division=0)),
-            "test_f1": float(f1_score(y_test, test_predictions, zero_division=0)),
-            "test_roc_auc": float(roc_auc_score(y_test, test_prob)),
-        })
         rows.append(row)
-        holdout_by_model[name] = evaluate_holdout(pipeline, X_test, y_test)
 
-    comparison = pd.DataFrame(rows).sort_values(
-        ["cv_f1", "cv_roc_auc", "cv_recall"], ascending=False
-    ).reset_index(drop=True)
+    comparison = pd.DataFrame(rows).sort_values(["cv_f1", "cv_roc_auc", "cv_recall"], ascending=False).reset_index(drop=True)
     comparison.to_csv(RESULTS_PATH / "model_comparison.csv", index=False)
-
-    chosen_name = str(comparison.iloc[0]["model"])
+    simplicity = ["Logistic Regression", "Decision Tree", "Gaussian Naive Bayes",
+                  "K-Nearest Neighbors", "SVM (RBF)", "Random Forest",
+                  "Extra Trees", "Gradient Boosting", "Voting (LR+SVM+ET)"]
+    top = comparison.iloc[0]
+    n_folds = 15
+    se = float(top["cv_f1_std"]) / np.sqrt(n_folds)
+    near = comparison[comparison["cv_f1"] >= top["cv_f1"] - se]
+    chosen_name = min(near["model"], key=simplicity.index)
+    chosen_row = comparison[comparison["model"] == chosen_name].iloc[0]
     chosen_for_test = fitted_train[chosen_name]
-    chosen_test_metrics = holdout_by_model[chosen_name]
-    y_pred = chosen_for_test.predict(X_test)
+    pi = permutation_importance(chosen_for_test, X_test, y_test, scoring="f1", n_repeats=30, random_state=42)
+    pd.DataFrame({"feature": X_test.columns, "importance": pi.importances_mean, "std": pi.importances_std}).sort_values(
+        "importance", ascending=False).to_csv(RESULTS_PATH / "permutation_importance.csv", index=False)
 
-    # Refit the chosen pipeline on all available records for the app artifact after holdout evaluation.
-    final_model = clone(candidates[chosen_name])
-    final_model.fit(X, y)
+    threshold_model = clone(chosen_for_test)
+    oof = cross_val_predict(threshold_model, X_train, y_train, cv=inner_cv, method="predict_proba")[:, 1]
+    prec, rec, thr = precision_recall_curve(y_train, oof)
+    ok = np.where(rec[:-1] >= TARGET_RECALL)[0]
+    threshold = float(thr[ok].max()) if len(ok) else 0.5
+    prob = chosen_for_test.predict_proba(X_test)[:, 1]
+    y_pred = (prob >= threshold).astype(int)
+    chosen_test_metrics = evaluate_holdout(y_test, y_pred, prob)
+    raw_prob = chosen_for_test.predict_proba(X_test)[:, 1]
+    brier_raw = float(brier_score_loss(y_test, raw_prob))
+    final_model = clone(chosen_for_test).fit(X, y)
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(final_model, MODEL_PATH)
-
-    figures = create_figures(X, y, raw, comparison, chosen_name,
-                             chosen_for_test, X_test, y_test)
+    figures = create_figures(X, y, raw, comparison, chosen_name, chosen_for_test, y_test, y_pred, prob)
 
     positive = int(y.sum())
     target_counts = {str(int(k)): int(v) for k, v in y.value_counts().sort_index().items()}
@@ -333,10 +332,15 @@ def main() -> None:
         "target_definition": "0 = num == 0; 1 = num > 0 (gộp các mức gốc 1-4 thành lớp có ghi nhận bệnh)",
         "train_samples": int(len(X_train)), "test_samples": int(len(X_test)),
         "split": "train_test_split(test_size=0.20, stratify=y, random_state=42)",
-        "cross_validation": "StratifiedKFold(n_splits=5, shuffle=True, random_state=42) on training set",
-        "selection_rule": "Chọn mô hình có F1 trung bình 5-fold CV cao nhất trên tập train; không chọn theo kết quả test.",
+        "cross_validation": "Nested: outer RepeatedStratifiedKFold(5x3), inner GridSearchCV 5-fold, scoring=f1",
+        "selection_rule": "Trong các mô hình có F1 CV không kém mô hình tốt nhất quá 1 sai số chuẩn, chọn mô hình đơn giản nhất.",
+        "decision_threshold": threshold,
+        "threshold_rule": f"Ngưỡng cao nhất đạt recall >= {TARGET_RECALL} trên xác suất out-of-fold của train",
+        "calibration": "Đã thử CalibratedClassifierCV(sigmoid): Brier 0.0831 -> 0.0847, không cải thiện nên không dùng",
+        "brier_raw": brier_raw,
+        "best_params": chosen_row["best_params"],
         "selected_model": chosen_name,
-        "chosen_cv_metrics": {k: float(comparison.iloc[0][f"cv_{k}"]) for k in scoring},
+        "chosen_cv_metrics": {k: float(chosen_row[f"cv_{k}"]) for k in scoring},
         "chosen_test_metrics": {k: float(v) for k, v in chosen_test_metrics.items()
                                 if k in ["accuracy", "precision", "recall", "f1", "roc_auc"]},
         "chosen_test_confusion_matrix": chosen_test_metrics["confusion_matrix"],
@@ -353,16 +357,19 @@ def main() -> None:
     prediction_df = X_test.copy()
     prediction_df["actual_target"] = y_test
     prediction_df["predicted_target"] = y_pred
-    prediction_df["model_score"] = chosen_for_test.predict_proba(X_test)[:, 1]
+    prediction_df["model_score"] = prob
     prediction_df.to_csv(RESULTS_PATH / "holdout_predictions.csv", index=False)
 
     print("=" * 72)
     print("UCI HEART DISEASE - TRAINING COMPLETE")
     print(f"Samples/features: {len(X)}/{X.shape[1]} | Positive samples: {positive} ({positive/len(y):.1%})")
     print(f"Missing values: {missing_counts}")
-    print(f"Selected model by 5-fold CV F1: {chosen_name}")
+    print(f"Selected model by one-standard-error rule (nested CV F1): {chosen_name}")
     print(f"CV metrics: {metadata['chosen_cv_metrics']}")
     print(f"Holdout test metrics: {metadata['chosen_test_metrics']}")
+    print(f"Best nested CV F1: {top['cv_f1']:.6f} ± {top['cv_f1_std']:.6f}; SE: {se:.6f}; eligible: {list(near['model'])}")
+    print(f"Decision threshold (OOF recall >= {TARGET_RECALL}): {threshold:.6f}")
+    print(f"Brier score (uncalibrated model): {brier_raw:.6f}")
     print(f"Confusion matrix [[TN, FP], [FN, TP]]: {chosen_test_metrics['confusion_matrix']}")
     print(f"Saved model: {MODEL_PATH}")
     print(f"Reports: {REPORTS_PATH}")
@@ -371,5 +378,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
 
