@@ -36,7 +36,12 @@ from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA_PATH = ROOT / "data" / "raw" / "processed.cleveland.data"
+DATA_PATHS = {
+    "Cleveland": ROOT / "data" / "raw" / "processed.cleveland.data",
+    "Hungary": ROOT / "data" / "raw" / "processed.hungarian.data",
+    "Switzerland": ROOT / "data" / "raw" / "processed.switzerland.data",
+    "VA Long Beach": ROOT / "data" / "raw" / "processed.va.data",
+}
 MODEL_PATH = ROOT / "models" / "heart_disease_pipeline.joblib"
 REPORTS_PATH = ROOT / "reports"
 RESULTS_PATH = REPORTS_PATH / "results"
@@ -61,14 +66,19 @@ FEATURE_DESCRIPTIONS = {
 
 
 def load_data() -> tuple[pd.DataFrame, pd.Series, pd.DataFrame]:
-    if not DATA_PATH.exists():
-        raise FileNotFoundError(f"Không tìm thấy dữ liệu: {DATA_PATH}")
-    raw = pd.read_csv(DATA_PATH, header=None, names=COLUMNS, na_values="?")
+    cohorts = []
+    for cohort, path in DATA_PATHS.items():
+        if not path.exists():
+            raise FileNotFoundError(f"Không tìm thấy dữ liệu {cohort}: {path}")
+        frame = pd.read_csv(path, header=None, names=COLUMNS, na_values="?")
+        frame["cohort"] = cohort
+        cohorts.append(frame)
+    raw = pd.concat(cohorts, ignore_index=True)
     for col in COLUMNS:
         raw[col] = pd.to_numeric(raw[col], errors="coerce")
     # Target gốc: 0, 1, 2, 3, 4; chuyển về nhị phân theo thiết lập thí nghiệm UCI.
     y = (raw["num"] > 0).astype(int).rename("target")
-    X = raw.drop(columns="num")
+    X = raw[COLUMNS[:-1]]
     return X, y, raw
 
 
@@ -324,7 +334,9 @@ def main() -> None:
     target_counts = {str(int(k)): int(v) for k, v in y.value_counts().sort_index().items()}
     missing_counts = {str(k): int(v) for k, v in X.isna().sum().items() if int(v) > 0}
     metadata = {
-        "dataset_name": "UCI Heart Disease - processed Cleveland subset",
+        "dataset_name": "UCI Heart Disease - processed Cleveland, Hungary, Switzerland, and VA Long Beach cohorts",
+        "cohorts": {str(k): int(v) for k, v in raw["cohort"].value_counts().sort_index().items()},
+        "training_data_files": {cohort: str(path.relative_to(ROOT)) for cohort, path in DATA_PATHS.items()},
         "source_url": "https://archive.ics.uci.edu/dataset/45/heart+disease",
         "n_samples": int(len(X)), "n_features": int(X.shape[1]),
         "positive_samples": positive, "negative_samples": int(len(y) - positive),

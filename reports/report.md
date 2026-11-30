@@ -241,5 +241,5 @@ Mô hình và các chỉ số đánh giá chính vẫn giữ nguyên thiết l�
 - Chọn tiền xử lý qua ablation, hiệu chuẩn sigmoid và chọn ngưỡng theo recall mục tiêu bằng xác suất OOF của train.
 - Báo cáo permutation importance trên thuộc tính gốc và chỉ số Brier trước/sau hiệu chuẩn.
 - Bỏ trường quốc tịch khỏi form vì không có dữ liệu quốc tịch phù hợp để huấn luyện hoặc kiểm định.
-- Giữ audit mô tả bốn cohort UCI; mô hình chính vẫn dùng Cleveland và chưa được kiểm định đa quốc gia hoặc lâm sàng.
+- Luồng huấn luyện hiện gộp cả bốn cohort UCI (Cleveland, Hungary, Switzerland, VA Long Beach). Các chỉ số và mô hình đã lưu trong báo cáo này được tạo theo thiết lập Cleveland cũ; cần chạy lại huấn luyện để cập nhật kết quả cho dữ liệu gộp. Holdout ngẫu nhiên gộp không thay thế đánh giá tách cohort hoặc kiểm định lâm sàng.
 - Các giới hạn y tế được nhắc lại: điểm mô hình không phải xác suất lâm sàng, app chỉ dùng cho học tập/minh họa.

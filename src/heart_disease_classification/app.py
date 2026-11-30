@@ -14,6 +14,9 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = ROOT / "models" / "heart_disease_pipeline.joblib"
 DATA_PATH = ROOT / "data" / "raw" / "processed.cleveland.data"
+DATA_PATH_HUNGARIAN = ROOT / "data" / "raw" / "processed.hungarian.data"
+DATA_PATH_SWITZERLAND = ROOT / "data" / "raw" / "processed.switzerland.data"
+DATA_PATH_VA = ROOT / "data" / "raw" / "processed.va.data"
 RESULTS_PATH = ROOT / "reports" / "results"
 FIGURES_PATH = ROOT / "reports" / "figures"
 COLUMNS = [

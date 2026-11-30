@@ -1,84 +1,104 @@
 {
-  "dataset_name": "UCI Heart Disease - processed Cleveland subset",
+  "dataset_name": "UCI Heart Disease - processed Cleveland, Hungary, Switzerland, and VA Long Beach cohorts",
+  "cohorts": {
+    "Cleveland": 303,
+    "Hungary": 294,
+    "Switzerland": 123,
+    "VA Long Beach": 200
+  },
+  "training_data_files": {
+    "Cleveland": "data\\raw\\processed.cleveland.data",
+    "Hungary": "data\\raw\\processed.hungarian.data",
+    "Switzerland": "data\\raw\\processed.switzerland.data",
+    "VA Long Beach": "data\\raw\\processed.va.data"
+  },
   "source_url": "https://archive.ics.uci.edu/dataset/45/heart+disease",
-  "n_samples": 303,
+  "n_samples": 920,
   "n_features": 13,
-  "positive_samples": 139,
-  "negative_samples": 164,
+  "positive_samples": 509,
+  "negative_samples": 411,
   "target_counts": {
-    "0": 164,
-    "1": 139
+    "0": 411,
+    "1": 509
   },
   "missing_values": {
-    "ca": 4,
-    "thal": 2
+    "trestbps": 59,
+    "chol": 30,
+    "fbs": 90,
+    "restecg": 2,
+    "thalach": 55,
+    "exang": 55,
+    "oldpeak": 62,
+    "slope": 309,
+    "ca": 611,
+    "thal": 486
   },
   "target_definition": "0 = num == 0; 1 = num > 0 (gộp các mức gốc 1-4 thành lớp có ghi nhận bệnh)",
-  "train_samples": 242,
-  "test_samples": 61,
+  "train_samples": 736,
+  "test_samples": 184,
   "split": "train_test_split(test_size=0.20, stratify=y, random_state=42)",
   "cross_validation": "Nested: outer RepeatedStratifiedKFold(5x3), inner GridSearchCV 5-fold, scoring=f1",
   "selection_rule": "Trong các mô hình có F1 CV không kém mô hình tốt nhất quá 1 sai số chuẩn, chọn mô hình đơn giản nhất.",
-  "decision_threshold": 0.35633770964774764,
+  "decision_threshold": 0.42857142857142855,
   "threshold_rule": "Ngưỡng cao nhất đạt recall >= 0.9 trên xác suất out-of-fold của train",
   "calibration": "Đã thử CalibratedClassifierCV(sigmoid): Brier 0.0831 -> 0.0847, không cải thiện nên không dùng",
-  "brier_raw": 0.0905771028621753,
-  "best_params": "{'model__C': 0.1}",
-  "selected_model": "Logistic Regression",
+  "brier_raw": 0.11856699201419697,
+  "best_params": "{'model__n_neighbors': 7, 'model__weights': 'uniform'}",
+  "selected_model": "K-Nearest Neighbors",
   "chosen_cv_metrics": {
-    "accuracy": 0.8278344671201814,
-    "precision": 0.8325007851128737,
-    "recall": 0.795125164690382,
-    "f1": 0.809815851809357,
-    "roc_auc": 0.8943838233693306
+    "accuracy": 0.8148280933995219,
+    "precision": 0.8180181460013812,
+    "recall": 0.8583559168925022,
+    "f1": 0.8369709239580735,
+    "roc_auc": 0.874502655162095
   },
   "chosen_test_metrics": {
-    "accuracy": 0.819672131147541,
-    "precision": 0.717948717948718,
-    "recall": 1.0,
-    "f1": 0.835820895522388,
-    "roc_auc": 0.95995670995671
+    "accuracy": 0.8152173913043478,
+    "precision": 0.788135593220339,
+    "recall": 0.9117647058823529,
+    "f1": 0.8454545454545455,
+    "roc_auc": 0.9050095648015304
   },
   "chosen_test_confusion_matrix": [
     [
-      22,
-      11
+      57,
+      25
     ],
     [
-      0,
-      28
+      9,
+      93
     ]
   ],
   "chosen_test_classification_report": {
     "Không ghi nhận bệnh": {
-      "precision": 1.0,
-      "recall": 0.6666666666666666,
-      "f1-score": 0.8,
-      "support": 33.0
+      "precision": 0.8636363636363636,
+      "recall": 0.6951219512195121,
+      "f1-score": 0.7702702702702703,
+      "support": 82.0
     },
     "Có ghi nhận bệnh": {
-      "precision": 0.717948717948718,
-      "recall": 1.0,
-      "f1-score": 0.835820895522388,
-      "support": 28.0
+      "precision": 0.788135593220339,
+      "recall": 0.9117647058823529,
+      "f1-score": 0.8454545454545455,
+      "support": 102.0
     },
-    "accuracy": 0.819672131147541,
+    "accuracy": 0.8152173913043478,
     "macro avg": {
-      "precision": 0.858974358974359,
-      "recall": 0.8333333333333333,
-      "f1-score": 0.817910447761194,
-      "support": 61.0
+      "precision": 0.8258859784283513,
+      "recall": 0.8034433285509326,
+      "f1-score": 0.8078624078624079,
+      "support": 184.0
     },
     "weighted avg": {
-      "precision": 0.8705338377469525,
-      "recall": 0.819672131147541,
-      "f1-score": 0.8164423782725716,
-      "support": 61.0
+      "precision": 0.82178267568835,
+      "recall": 0.8152173913043478,
+      "f1-score": 0.8119485097745966,
+      "support": 184.0
     }
   },
   "test_class_counts": {
-    "0": 33,
-    "1": 28
+    "0": 82,
+    "1": 102
   },
   "figures": {
     "target_distribution": "reports\\figures\\target_distribution.png",
@@ -87,8 +107,7 @@
     "correlation_heatmap": "reports\\figures\\correlation_heatmap.png",
     "algorithm_comparison": "reports\\figures\\algorithm_comparison.png",
     "confusion_matrix": "reports\\figures\\confusion_matrix.png",
-    "roc_curve": "reports\\figures\\roc_curve.png",
-    "logistic_coefficients": "reports\\figures\\logistic_coefficients.png"
+    "roc_curve": "reports\\figures\\roc_curve.png"
   },
   "feature_descriptions_vi": {
     "age": "Tuổi (năm)",

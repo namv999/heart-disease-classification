@@ -6,7 +6,7 @@ Dự án mẫu cho đồ án: phân tích dữ liệu bệnh tim, trực quan h�
 
 ## 1. Dữ liệu
 
-Dự án dùng tệp `data/raw/processed.cleveland.data` thuộc **UCI Heart Disease dataset**, Cleveland subset. Bộ này có 303 dòng, 13 thuộc tính đầu vào và nhãn gốc `num` có các mức 0-4. Theo thiết lập phổ biến của bộ dữ liệu, chuyển về nhị phân:
+Dự án gộp bốn tệp processed thuộc **UCI Heart Disease dataset**: Cleveland, Hungary, Switzerland và VA Long Beach (tổng cộng 920 dòng). Mỗi tệp có 13 thuộc tính đầu vào và nhãn gốc `num` có các mức 0-4. Theo thiết lập phổ biến, chuyển nhãn về nhị phân:
 
 - `0`: `num == 0` - không ghi nhận bệnh theo nhãn dữ liệu.
 - `1`: `num > 0` - có ghi nhận bệnh theo nhãn dữ liệu (gộp các mức gốc 1-4).
@@ -117,4 +117,4 @@ heart-disease-classification/
 - Tab **Khám phá dữ liệu** hiển thị audit bốn tập processed Cleveland, Hungary, Switzerland và VA Long Beach.
 - Trường quốc tịch đã bị bỏ khỏi form vì không có dữ liệu phù hợp để huấn luyện hoặc kiểm định.
 - Xem `reports/report.md` mục 10–11 và `reports/results/multi_cohort_dataset_audit.csv` để biết quy mô, tỷ lệ nhãn và mức thiếu dữ liệu từng tập.
-- Mô hình chính vẫn dùng Cleveland; chưa được kiểm định đa quốc gia hoặc lâm sàng.
+- Mô hình được huấn luyện trên cả bốn cohort; đánh giá holdout ngẫu nhiên gộp chưa thay thế cho kiểm định tách riêng theo cohort hoặc kiểm định lâm sàng.
