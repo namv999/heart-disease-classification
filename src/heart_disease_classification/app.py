@@ -1,4 +1,4 @@
-"""Streamlit demo app for the UCI Cleveland Heart Disease classifier.
+"""Streamlit demo app for the four processed UCI Heart Disease cohorts.
 
 EDUCATIONAL PURPOSE ONLY: not for medical diagnosis or treatment decisions.
 """
@@ -58,7 +58,7 @@ def load_raw_data():
 
 
 st.title("🫀 Phân tích và phân lớp dữ liệu bệnh tim")
-st.caption("Đồ án học máy minh họa sử dụng UCI Heart Disease - Cleveland subset")
+st.caption("Đồ án học máy minh họa sử dụng dữ liệu processed UCI Heart Disease: Cleveland, Hungary, Switzerland và VA Long Beach")
 st.warning(
     "**Chỉ phục vụ học tập và minh họa.** Đây không phải công cụ chẩn đoán y khoa, "
     "không được kiểm định lâm sàng và không dùng kết quả để tự chẩn đoán hay quyết định điều trị."
@@ -78,7 +78,7 @@ summary_tab, data_tab, model_tab, predict_tab = st.tabs(
 with summary_tab:
     st.subheader("Mục tiêu dự án")
     st.write(
-        "Xây dựng quy trình phân lớp nhị phân từ các thuộc tính sức khỏe trong bộ dữ liệu Cleveland: "
+        "Xây dựng quy trình phân lớp nhị phân từ các thuộc tính sức khỏe trong bốn cohort UCI Heart Disease: "
         "nhãn 0 là không ghi nhận bệnh trong dữ liệu; nhãn 1 là có ghi nhận bệnh "
         "(gộp các giá trị nhãn gốc 1–4)."
     )
@@ -92,7 +92,7 @@ with summary_tab:
     cvm = metadata.get("chosen_cv_metrics", {})
     testm = metadata.get("chosen_test_metrics", {})
     st.markdown(f"**Mô hình được chọn:** {chosen}")
-    st.write("Quy tắc chọn: trong các mô hình cách mô hình F1 cao nhất không quá 1 sai số chuẩn, chọn mô hình đơn giản nhất (nested CV trên train).")
+    st.write("Quy tắc hậu nghiệm: trong nhóm nằm trong 1 SE F1, so sánh SVM và Voting bằng AUC LOCO trung bình ở Cleveland, Hungary và VA; KNN/Gradient Boosting không được đưa vào so sánh LOCO này.")
     left, right = st.columns(2)
     with left:
         st.markdown("**Cross-validation trung bình trên tập train**")
@@ -107,7 +107,7 @@ with summary_tab:
             "Recall": testm.get("recall"), "F1": testm.get("f1"), "ROC-AUC": testm.get("roc_auc"),
         }]).round(3), hide_index=True, use_container_width=True)
     st.info(
-        "Tập test chỉ có 61 mẫu, nên các chỉ số có thể dao động đáng kể theo cách chia dữ liệu. "
+        f"Tập test chỉ có {metadata.get('test_samples', 'một số ít')} mẫu, nên các chỉ số có thể dao động đáng kể theo cách chia dữ liệu. "
         "Không diễn giải điểm mô hình là xác suất mắc bệnh thực tế."
     )
     st.markdown("**Nguồn dữ liệu:** [UCI Machine Learning Repository - Heart Disease](https://archive.ics.uci.edu/dataset/45/heart+disease)")
@@ -126,8 +126,12 @@ with data_tab:
         missing = metadata.get("missing_values", {})
         c.metric("Giá trị thiếu", sum(missing.values()))
         st.write("**Các cột:** age, sex, cp, trestbps, chol, fbs, restecg, thalach, exang, oldpeak, slope, ca, thal; `num` là nhãn gốc.")
-        st.write("`ca` có 4 giá trị thiếu và `thal` có 2 giá trị thiếu; pipeline dùng median cho biến số và mode cho biến phân loại.")
-        st.markdown("**Xem một phần dữ liệu gốc**")
+        st.write(
+            f"Trong dữ liệu gộp, missing gồm: `chol` {missing.get('chol', 0)}, `trestbps` {missing.get('trestbps', 0)}, "
+            f"`ca` {missing.get('ca', 0)}, `thal` {missing.get('thal', 0)} và các cột khác theo summary. "
+            "Giá trị 0 của cholesterol/huyết áp được coi là thiếu; pipeline median-impute biến số và mode-impute biến phân loại."
+        )
+        st.markdown("**Một phần dữ liệu Cleveland**")
         st.dataframe(raw.head(12), hide_index=True, use_container_width=True)
         st.markdown("### Tổng quan các nhóm dữ liệu quốc tế trong gói UCI")
         audit_path = RESULTS_PATH / "multi_cohort_dataset_audit.csv"
@@ -136,11 +140,12 @@ with data_tab:
             st.dataframe(audit_df.rename(columns={
                 "cohort": "Nhóm dữ liệu", "source_file": "Tệp nguồn", "n_rows": "Số mẫu",
                 "positive_num_gt_0": "Nhãn dương (num > 0)", "negative_num_eq_0": "Nhãn âm (num = 0)",
-                "positive_pct": "% nhãn dương", "missing_cells_predictors": "Ô thiếu ở đầu vào",
-                "missing_predictor_pct": "% ô đầu vào thiếu", "rows_with_any_missing_predictor": "Mẫu có ít nhất 1 ô thiếu",
+                "positive_pct": "% nhãn dương", "missing_cells_predictors": "Ô '?' thiếu trong tệp gốc",
+                "missing_predictor_pct": "% ô '?' thiếu", "rows_with_any_missing_predictor": "Mẫu có ít nhất 1 ô '?' thiếu",
                 "target_missing": "Nhãn thiếu", "age_median": "Tuổi trung vị"
             }), hide_index=True, use_container_width=True)
             st.caption("Các nhóm có tỷ lệ nhãn và mức thiếu dữ liệu rất khác nhau. Đây là mô tả dữ liệu, không phải so sánh nguy cơ bệnh giữa các quốc gia.")
+            st.caption("Bảng trên đếm dấu '?' trong tệp nguồn. Pipeline còn coi chol = 0 và trestbps = 0 là thiếu; summary.json ghi số missing thực tế sau quy tắc này.")
         image_cols = st.columns(2)
         images = [
             ("target_distribution.png", "Phân bố nhãn"),
@@ -169,6 +174,16 @@ with model_tab:
         st.markdown("**So sánh F1 qua nested cross-validation**")
         chart_path = FIGURES_PATH / "algorithm_comparison.png"
         if chart_path.exists(): st.image(str(chart_path), use_container_width=True)
+    loco_path = RESULTS_PATH / "loco_model_comparison.csv"
+    if loco_path.exists():
+        loco_comparison = pd.read_csv(loco_path)
+        st.markdown("**So sánh SVM và Voting theo cohort giữ lại (LOCO)**")
+        st.dataframe(loco_comparison.rename(columns={
+            "model": "Ứng viên", "held_out": "Cohort giữ lại", "n": "Số mẫu",
+            "n_neg": "Số mẫu âm", "recall": "Recall", "specificity": "Specificity",
+            "auc": "ROC-AUC", "threshold": "Ngưỡng",
+        }).round(3), hide_index=True, use_container_width=True)
+        st.caption("AUC LOCO ở Cleveland, Hungary và VA được dùng để chọn giữa hai ứng viên. Siêu tham số được tune trên train có mẫu từ các cohort; kết quả này không phải đánh giá ngoài mẫu độc lập.")
     cm_path = FIGURES_PATH / "confusion_matrix.png"
     roc_path = FIGURES_PATH / "roc_curve.png"
     c1, c2 = st.columns(2)
@@ -188,26 +203,26 @@ with model_tab:
 
 with predict_tab:
     st.subheader("Nhập thuộc tính để xem kết quả phân lớp minh họa")
-    st.write("Các giá trị bên dưới dùng mã hóa của bộ dữ liệu Cleveland. Chỉ nhập dữ liệu giả định hoặc dữ liệu đã được phép sử dụng.")
+    st.write("Các giá trị bên dưới dùng mã hóa thuộc tính chung của bốn tệp processed UCI. Chỉ nhập dữ liệu giả định hoặc dữ liệu đã được phép sử dụng.")
     with st.form("prediction_form"):
         left, right = st.columns(2)
         with left:
-            age = st.slider("Tuổi (age)", min_value=29, max_value=77, value=54)
+            age = st.slider("Tuổi (age)", min_value=28, max_value=77, value=54)
             sex_label = st.selectbox("Giới tính (sex)", ["Nam (1)", "Nữ (0)"])
             cp_label = st.selectbox("Loại đau ngực (cp)", [
                 "1 - Đau thắt ngực điển hình", "2 - Đau thắt ngực không điển hình",
                 "3 - Đau không do thắt ngực", "4 - Không triệu chứng",
             ], index=1)
-            trestbps = st.slider("Huyết áp lúc nghỉ (trestbps, mmHg)", 94, 200, 130)
-            chol = st.slider("Cholesterol (chol, mg/dL)", 126, 564, 240)
+            trestbps = st.slider("Huyết áp lúc nghỉ (trestbps, mmHg)", 80, 200, 130)
+            chol = st.slider("Cholesterol (chol, mg/dL)", 85, 603, 240)
             fbs_label = st.selectbox("Đường huyết lúc đói > 120 mg/dL (fbs)", ["Không (0)", "Có (1)"])
             restecg_label = st.selectbox("Điện tâm đồ lúc nghỉ (restecg)", [
                 "0 - Bình thường", "1 - Bất thường ST-T", "2 - Phì đại thất trái theo tiêu chí dữ liệu",
             ])
         with right:
-            thalach = st.slider("Nhịp tim tối đa đạt được (thalach)", 71, 202, 150)
+            thalach = st.slider("Nhịp tim tối đa đạt được (thalach)", 60, 202, 150)
             exang_label = st.selectbox("Đau thắt ngực do gắng sức (exang)", ["Không (0)", "Có (1)"])
-            oldpeak = st.slider("ST chênh xuống do gắng sức (oldpeak)", 0.0, 6.2, 1.0, 0.1)
+            oldpeak = st.slider("ST chênh xuống do gắng sức (oldpeak)", -2.6, 6.2, 0.5, 0.1)
             slope_label = st.selectbox("Độ dốc đoạn ST (slope)", [
                 "1 - Đi lên", "2 - Phẳng", "3 - Đi xuống",
             ])
@@ -242,9 +257,9 @@ with predict_tab:
             st.error("Mô hình xếp mẫu này vào lớp 1: *có ghi nhận bệnh* trong dữ liệu huấn luyện.")
         else:
             st.success("Mô hình xếp mẫu này vào lớp 0: *không ghi nhận bệnh* trong dữ liệu huấn luyện.")
-        st.metric("Điểm mô hình cho lớp 1 (không phải xác suất lâm sàng)", f"{model_score:.1%}")
+        st.metric("Điểm sàng lọc cho lớp 1 (thang 0–1)", f"{model_score:.3f}")
         st.caption(
-            f"Điểm từ mô hình Logistic Regression trên dữ liệu Cleveland, không phải xác suất lâm sàng. Ngưỡng phân lớp: {threshold:.2f}. "
+            f"Điểm sàng lọc tương đối từ mô hình {metadata.get('selected_model', 'đã lưu')} huấn luyện trên bốn cohort UCI; đây không phải xác suất bệnh đã hiệu chuẩn. Ngưỡng phân lớp: {threshold:.2f}. "
             "Kết quả chỉ minh họa cách gọi pipeline đã huấn luyện. Giá trị đầu vào, đặc điểm quần thể, "
             "thiết bị xét nghiệm và quy trình thu thập dữ liệu có thể khác thực tế. Không dùng kết quả này "
             "để xác nhận hoặc loại trừ bệnh; hãy trao đổi với nhân viên y tế có chuyên môn."

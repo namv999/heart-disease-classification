@@ -1,245 +1,188 @@
 # Báo cáo đồ án: Phân tích và phân lớp dữ liệu bệnh tim bằng Machine Learning
 
-**Phạm vi:** UCI Heart Disease - Cleveland processed subset  
-**Mục tiêu:** phân tích dữ liệu, trực quan hóa, so sánh các thuật toán phân lớp, huấn luyện, kiểm tra, đánh giá, lưu pipeline và xây dựng app minh họa.
+**Phạm vi:** Bốn cohort processed của UCI Heart Disease: Cleveland, Hungary, Switzerland và VA Long Beach.
+**Mục tiêu:** Phân tích dữ liệu, so sánh bộ phân lớp, đánh giá khả năng phân loại, lưu pipeline và xây dựng app minh họa.
 
-> **Giới hạn an toàn:** Đây là đồ án học máy trên bộ dữ liệu công khai nhỏ. Ứng dụng không phải thiết bị y tế, không được xác thực lâm sàng và tuyệt đối không dùng để tự chẩn đoán, loại trừ bệnh hay quyết định điều trị.
+> **Giới hạn:** Đây là đồ án học máy trên dữ liệu công khai, lịch sử. Ứng dụng không phải thiết bị y tế, chưa được xác thực lâm sàng và không dùng để tự chẩn đoán hay quyết định điều trị.
 
-## 1. Bài toán và nguồn dữ liệu
+## 1. Bài toán và dữ liệu
 
-Bộ dữ liệu Heart Disease được lưu trữ tại UCI Machine Learning Repository. Trang nguồn mô tả nhiều tập dữ liệu liên quan đến bệnh tim; Cleveland là một tập được sử dụng phổ biến trong các bài toán học máy. Phiên bản processed Cleveland trong ZIP có **303 mẫu, 13 thuộc tính đầu vào và một thuộc tính mục tiêu**. Nhãn gốc `num` nhận các giá trị 0 đến 4; theo cách thiết lập phân lớp phổ biến trên tập này, chuyển mục tiêu thành nhị phân: `num = 0` thành lớp 0 và `num > 0` thành lớp 1 [1].
+UCI Heart Disease gồm các tệp processed có cùng 13 thuộc tính đầu vào và nhãn gốc num. Thí nghiệm này gộp bốn cohort: Cleveland (303 mẫu), Hungary (294), Switzerland (123) và VA Long Beach (200), tổng cộng **920 mẫu**. Nhãn được đổi thành nhị phân: num = 0 thành lớp 0; num > 0 thành lớp 1, gộp các mức 1–4.
 
-### 1.1. Các thuộc tính đầu vào
+| Cohort | Số mẫu | num > 0 | num = 0 | Tỷ lệ num > 0 | Ô dấu hỏi trong tệp gốc |
+|---|---:|---:|---:|---:|---:|
+| Cleveland | 303 | 139 | 164 | 45,87% | 6 |
+| Hungary | 294 | 106 | 188 | 36,05% | 782 |
+| Switzerland | 123 | 115 | 8 | 93,50% | 273 |
+| VA Long Beach | 200 | 149 | 51 | 74,50% | 698 |
+| **Tổng** | **920** | **509** | **411** | **55,33%** | **1.759** |
 
-| Thuộc tính | Ý nghĩa | Kiểu sử dụng trong pipeline |
-|---|---|---|
-| `age` | Tuổi (năm) | Liên tục |
-| `sex` | Giới tính được mã hóa 0/1 | Phân loại |
-| `cp` | Loại đau ngực, mã 1-4 | Phân loại |
-| `trestbps` | Huyết áp lúc nghỉ (mmHg) | Liên tục |
-| `chol` | Cholesterol huyết thanh (mg/dL) | Liên tục |
-| `fbs` | Đường huyết lúc đói > 120 mg/dL | Phân loại 0/1 |
-| `restecg` | Kết quả ECG lúc nghỉ, mã 0-2 | Phân loại |
-| `thalach` | Nhịp tim tối đa đạt được | Liên tục |
-| `exang` | Đau thắt ngực do gắng sức, 0/1 | Phân loại |
-| `oldpeak` | Độ chênh ST do gắng sức so với lúc nghỉ | Liên tục |
-| `slope` | Độ dốc đoạn ST tại đỉnh gắng sức, mã 1-3 | Phân loại |
-| `ca` | Số mạch chính nhuộm màu bằng fluoroscopy, mã 0-3 | Phân loại |
-| `thal` | Mã phân loại kết quả thal (3/6/7) | Phân loại |
+Tỷ lệ nhãn là tỷ lệ trong các tệp nghiên cứu, không phải tỷ lệ hiện mắc đại diện cho dân số. Các nhóm khác nhau đáng kể về phân bố nhãn và mức thiếu dữ liệu.
 
-Các cách mã hóa biến được đối chiếu theo tài liệu thuộc tính UCI [2]. Đây là mã hóa của bộ dữ liệu nghiên cứu, không phải hướng dẫn để người dùng tự diễn giải kết quả xét nghiệm.
+### 1.1. Giá trị 0 được coi là thiếu
 
-### 1.2. Phân bố nhãn và dữ liệu thiếu
+Sau khi chuyển các cột đầu vào về kiểu số, pipeline coi chol = 0 và trestbps = 0 là missing. Có **172** số 0 ở chol: 123 tại Switzerland và 49 tại VA Long Beach; có **1** số 0 ở trestbps tại VA Long Beach. Đây là các mã thiếu dạng số 0 trong các tệp đó, không phải các phép đo được dùng như giá trị thật.
 
-| Nội dung | Kết quả |
+Số missing thực tế mà pipeline chuyển cho imputer:
+
+| Thuộc tính | Số missing |
 |---|---:|
-| Tổng số mẫu | 303 |
-| Lớp 0 - `num = 0` | 164 (54,1%) |
-| Lớp 1 - `num > 0` | 139 (45,9%) |
-| Giá trị thiếu ở `ca` | 4 |
-| Giá trị thiếu ở `thal` | 2 |
+| trestbps | 60 |
+| chol | 202 |
+| fbs | 90 |
+| restecg | 2 |
+| thalach | 55 |
+| exang | 55 |
+| oldpeak | 62 |
+| slope | 309 |
+| ca | 611 |
+| thal | 486 |
 
-Không thấy chỉ báo thiếu ở các cột đầu vào khác. Tệp có tổng cộng 6 giá trị thiếu trên 303 mẫu. Mất cân bằng hai lớp không quá lớn, tuy vậy vẫn cần xem đồng thời precision và recall thay vì chỉ dùng accuracy.
+Audit gốc trong multi_cohort_dataset_audit.csv đếm các dấu hỏi trước quy tắc recode số 0. Giá trị missing sau xử lý được ghi trong summary.json.
 
-## 2. Tìm hiểu các thuật toán phân lớp
+## 2. Các thuật toán
 
-Phân lớp có giám sát học mối quan hệ giữa thuộc tính đầu vào `X` và nhãn rời rạc `y`. Dự án đánh giá 9 ứng viên:
+Pipeline so sánh 9 ứng viên bằng cùng một cách chia và tiền xử lý:
 
-1. **Logistic Regression:** mô hình tuyến tính ước lượng xác suất thuộc lớp dương qua hàm logistic; cách cài đặt của scikit-learn hỗ trợ phân lớp nhị phân và đa lớp. Ưu điểm tương đối dễ giải thích, thời gian huấn luyện nhanh; hạn chế là ranh giới mặc định tuyến tính theo đặc trưng đã biến đổi [3].
-2. **Decision Tree:** học các quy tắc phân nhánh trên thuộc tính. Dễ minh họa, nhưng cây sâu có thể khớp quá mức với tập huấn luyện [4].
-3. **Random Forest:** kết hợp nhiều cây để giảm phụ thuộc vào một cây đơn lẻ, tạo mô hình phi tuyến [5].
-4. **Extra Trees:** cũng là phương pháp tổ hợp cây, bổ sung ngẫu nhiên trong quá trình tạo cây; dùng để so sánh với Random Forest [5].
-5. **SVM (RBF):** xây dựng ranh giới phân lớp dựa vào support vectors; kernel RBF cho phép ranh giới phi tuyến. Cần chuẩn hóa thuộc tính số; SVM cũng cần lựa chọn siêu tham số phù hợp [6].
-6. **K-Nearest Neighbors (KNN):** gán nhãn theo các mẫu huấn luyện gần nhất; nhạy với thang đo và tham số `k`, vì thế dùng StandardScaler cho biến số [7].
-7. **Gaussian Naive Bayes:** mô hình xác suất dựa trên giả định độc lập có điều kiện giữa các đặc trưng; gọn nhẹ nhưng giả định này có thể không phản ánh cấu trúc dữ liệu thật [8].
-8. **Gradient Boosting:** huấn luyện tuần tự các mô hình yếu, ở đây là các cây, để cải thiện sai số dự đoán [5].
-9. **Voting (LR+SVM+ET):** soft voting lấy trung bình xác suất từ Logistic Regression, SVM và Extra Trees.
+1. Logistic Regression
+2. Decision Tree
+3. Random Forest
+4. Extra Trees
+5. SVM với RBF kernel
+6. K-Nearest Neighbors
+7. Gaussian Naive Bayes
+8. Gradient Boosting
+9. Soft Voting gồm Logistic Regression, SVM và Extra Trees
 
-Không thể xác định thuật toán tốt nhất một cách chung cho mọi dữ liệu. Do đó, dự án dùng cùng tập train, cùng quy trình xử lý dữ liệu và cùng các thước đo để so sánh thực nghiệm.
+Các mô hình tuyến tính và phi tuyến được đưa vào để so sánh thực nghiệm; không có thuật toán nào mặc định là tốt nhất cho mọi dữ liệu. Tham khảo hướng dẫn scikit-learn trong phần Tài liệu.
 
 ## 3. Tiền xử lý và thiết kế thực nghiệm
 
-### 3.1. Làm sạch dữ liệu
+- Đọc dấu hỏi thành missing, chuyển các trường dữ liệu sang dạng số và tạo nhãn nhị phân.
+- Median imputation và StandardScaler được dùng cho biến số. Các giá trị 0 của chol và trestbps được đổi thành missing trước khi fit pipeline.
+- Biến phân loại được impute bằng mode và One-Hot Encoding. ca được dùng như biến số; oldpeak được median-impute và chuẩn hóa nhưng không log-transform.
+- oldpeak có giá trị âm trong dữ liệu gộp, thấp nhất là -2,6. Vì vậy không bật log1p, vốn không phù hợp với một số giá trị nhỏ hơn -1.
+- Mọi bước imputation và scale được đặt trong Pipeline/ColumnTransformer để chỉ fit trên phần train của từng fold.
+- Tách train/test theo tỷ lệ 80/20, random_state=42; stratify theo tổ hợp cohort và nhãn. Tập train có 736 mẫu, holdout có 184 mẫu.
+- Tối ưu từng ứng viên bằng GridSearchCV 5-fold bên trong RepeatedStratifiedKFold 5-fold × 3 lần lặp. F1 là mục tiêu tối ưu; Accuracy, Precision, Recall, F1 và ROC-AUC được ghi lại.
 
-- Đọc `?` thành giá trị thiếu, chuyển kiểu dữ liệu về số.
-- Tách `num` khỏi X, sau đó tạo `y = 1` nếu `num > 0`, ngược lại `y = 0`.
-- Không xóa 6 dòng có giá trị thiếu. Median imputation được dùng cho biến liên tục; most-frequent imputation cho biến phân loại.
-- Với biến số `age`, `trestbps`, `chol`, `thalach`, dùng median imputation và `StandardScaler`; `oldpeak` cũng được median impute và scale nhưng không log-transform.
-- `ca` được One-Hot Encoding như biến phân loại. Lựa chọn này cùng với việc không log `oldpeak` dựa trên ablation 5x5: bốn biến thể F1 lần lượt là 0,801 ± 0,046 (ca one-hot/no log), 0,799 ± 0,051 (one-hot/log), 0,803 ± 0,045 (ca numeric/no log), 0,800 ± 0,041 (numeric/log). Chênh lệch rất nhỏ so với độ lệch chuẩn, nên dùng cách đơn giản hơn: one-hot và không log.
-- Với biến phân loại, dùng `OneHotEncoder(handle_unknown="ignore", drop="if_binary")`; điều này tránh áp đặt thứ tự số học sai lên các mã danh mục, đồng thời lược cột dư ở biến nhị phân.
-- Toàn bộ các bước tiền xử lý đặt trong `Pipeline`/`ColumnTransformer`, vì vậy imputer và scaler được fit bên trong từng fold, hạn chế rò rỉ dữ liệu.
+Sai số chuẩn cho quy tắc một SE được ước lượng là độ lệch chuẩn F1 chia căn bậc hai của 5, không phải 15, vì các lượt lặp dùng chung dữ liệu và không độc lập hoàn toàn. Đây là quy tắc chọn mô hình thực dụng, không phải kiểm định thống kê.
 
-### 3.2. Chia dữ liệu và chọn mô hình
+## 4. Chọn ngưỡng và kết quả
 
-- Tập huấn luyện: 80% (242 mẫu); tập kiểm tra giữ riêng: 20% (61 mẫu).
-- Chia bằng `train_test_split`, `stratify=y`, `random_state=42` để giữ gần đúng tỷ lệ hai lớp và tái lập kết quả.
-- Trên tập train, dùng nested CV: outer `RepeatedStratifiedKFold(5 folds × 3 repeats)` để ước lượng hiệu năng; inner `GridSearchCV` với `StratifiedKFold(5 folds)` tối ưu F1. Báo cáo mean và độ lệch chuẩn của Accuracy, Precision, Recall, F1 và ROC-AUC trên 15 outer folds.
-- Dùng quy tắc một sai số chuẩn: từ các mô hình nằm trong một SE xấp xỉ của F1 cao nhất, chọn mô hình đơn giản nhất theo thứ tự đã khai báo. SE được ước lượng bằng độ lệch chuẩn/√15; các fold lặp không hoàn toàn độc lập nên đây là quy tắc thực dụng, không phải kiểm định chính thức. Tập test không dùng để chọn mô hình.
-- Sau đánh giá holdout, mô hình đã chọn được fit lại trên toàn bộ dữ liệu để tạo file phục vụ ứng dụng. Các chỉ số holdout dưới đây là từ mô hình chỉ fit trên tập train trước khi refit, không phải hiệu suất được đo trên dữ liệu dùng để fit artifact cuối cùng.
+### 4.1. So sánh nested cross-validation
 
-### 3.3. Các thước đo đánh giá
-
-- **Accuracy:** tỷ lệ mẫu được phân lớp đúng.
-- **Precision:** tỷ lệ dự đoán dương tính đúng trong các mẫu mô hình dự đoán dương.
-- **Recall/Sensitivity:** tỷ lệ mẫu dương thật sự mà mô hình phát hiện; recall thấp có nghĩa có thể bỏ sót nhiều mẫu dương.
-- **F1:** trung bình điều hòa precision và recall, phù hợp khi cần cân bằng hai thước đo này [9].
-- **ROC-AUC:** đo khả năng xếp hạng mẫu dương cao hơn mẫu âm khi thay đổi ngưỡng; chỉ số này không tự chứng minh xác suất đã hiệu chuẩn tốt [10].
-- **Confusion matrix:** cho biết TN, FP, FN và TP để nhìn thấy loại lỗi thay vì chỉ xem một con số tổng hợp.
-
-## 4. Phân tích khám phá và trực quan hóa
-
-### 4.1. Thống kê mô tả các biến số
-
-| Biến | Trung bình | Độ lệch chuẩn | Min | Median | Max |
-|---|---:|---:|---:|---:|---:|
-| Tuổi (`age`) | 54,44 | 9,04 | 29 | 56 | 77 |
-| Huyết áp nghỉ (`trestbps`) | 131,69 | 17,60 | 94 | 130 | 200 |
-| Cholesterol (`chol`) | 246,69 | 51,78 | 126 | 241 | 564 |
-| Nhịp tim tối đa (`thalach`) | 149,61 | 22,88 | 71 | 153 | 202 |
-| `oldpeak` | 1,04 | 1,16 | 0,00 | 0,80 | 6,20 |
-
-### 4.2. Quan sát mô tả theo nhãn
-
-| Biến trung bình | Lớp 0 | Lớp 1 |
+| Thuật toán | F1 CV | ROC-AUC CV |
 |---|---:|---:|
-| Tuổi | 52,59 | 56,63 |
-| Huyết áp nghỉ | 129,25 | 134,57 |
-| Cholesterol | 242,64 | 251,47 |
-| Nhịp tim tối đa | 158,38 | 139,26 |
-| `oldpeak` | 0,59 | 1,57 |
+| K-Nearest Neighbors | 0,829 ± 0,025 | 0,872 ± 0,028 |
+| Voting (LR+SVM+ET) | 0,826 ± 0,034 | **0,887 ± 0,027** |
+| SVM (RBF) | 0,823 ± 0,027 | 0,884 ± 0,023 |
+| Gradient Boosting | 0,818 ± 0,032 | 0,874 ± 0,031 |
+| Random Forest | 0,815 ± 0,030 | 0,882 ± 0,029 |
+| Logistic Regression | 0,814 ± 0,036 | 0,880 ± 0,030 |
+| Extra Trees | 0,802 ± 0,029 | 0,876 ± 0,027 |
+| Gaussian Naive Bayes | 0,793 ± 0,033 | 0,859 ± 0,034 |
+| Decision Tree | 0,757 ± 0,039 | 0,809 ± 0,033 |
 
-Trong tập Cleveland này, lớp 1 có tuổi trung bình và `oldpeak` trung bình cao hơn, trong khi `thalach` trung bình thấp hơn lớp 0. Đây chỉ là khác biệt mô tả trong một bộ dữ liệu lịch sử; không được diễn giải thành quan hệ nhân quả hoặc quy tắc y khoa. Mã danh mục như `cp`, `restecg`, `slope`, `ca`, `thal` được trực quan hóa bằng tần suất hoặc One-Hot Encoding; tương quan trên mã số danh mục chỉ là tham khảo.
+F1 cao nhất là 0,829236 ± 0,024525; SE ước lượng là **0,010968**, tạo nhóm đủ điều kiện gồm KNN, Voting, SVM và Gradient Boosting. Quy tắc ban đầu chọn mô hình đơn giản nhất đã được thay sau khi xem kết quả CV; lựa chọn trong phiên bản này là **hậu nghiệm**. Phần LOCO tiếp theo chỉ so sánh SVM với Voting, hai mô hình đang được cân nhắc về chất lượng xác suất và độ phức tạp. KNN và Gradient Boosting vẫn đủ điều kiện theo 1 SE nhưng không được đưa vào so sánh đó, nên kết quả không phải lựa chọn toàn cục giữa mọi ứng viên. Switzerland bị bỏ khỏi xếp hạng AUC vì chỉ có 8 mẫu âm.
 
-Biểu đồ được sinh tự động trong `reports/figures/`:
+CV Recall trong bảng dùng estimator.predict(), tức ngưỡng mặc định 0,5. Ngưỡng ra quyết định được chọn riêng từ xác suất out-of-fold trên train: ngưỡng cao nhất đạt recall mục tiêu 0,90 là **0,391239**. Holdout dùng ngưỡng này, vì vậy recall holdout và recall CV không so sánh trực tiếp được.
 
-- `target_distribution.png`: số lượng mỗi lớp.
-- `missing_values.png`: số lượng giá trị thiếu theo cột.
-- `age_distribution.png`: phân bố tuổi theo nhãn.
-- `correlation_heatmap.png`: ma trận tương quan khám phá.
-- `algorithm_comparison.png`: so sánh F1 CV giữa các thuật toán.
-- `confusion_matrix.png` và `roc_curve.png`: kiểm tra mô hình trên tập test.
-- `permutation_importance.csv`: độ quan trọng hoán vị của các thuộc tính gốc trên holdout; độ bất định cao do cỡ mẫu nhỏ.
+### 4.2. Holdout
 
-## 5. Kết quả so sánh mô hình
+Mô hình Voting đã chọn có best parameters: Logistic Regression C=1 và SVM C=1.
 
-### 5.1. Nested cross-validation trên tập train
+| Chỉ số | CV của mô hình chọn | Holdout |
+|---|---:|---:|
+| Accuracy | 0,807 | 0,826 |
+| Precision | 0,821 | 0,802 |
+| Recall | 0,835 | 0,912 |
+| F1 | 0,826 | 0,853 |
+| ROC-AUC | 0,887 | 0,885 |
 
-| Thuật toán | Accuracy | Precision | Recall | F1 | ROC-AUC |
-|---|---:|---:|---:|---:|---:|
-| Extra Trees | 0,820 ± 0,055 | 0,810 ± 0,070 | 0,798 ± 0,087 | **0,801 ± 0,063** | 0,903 ± 0,044 |
-| Random Forest | 0,815 ± 0,049 | 0,807 ± 0,063 | 0,789 ± 0,080 | 0,796 ± 0,057 | 0,895 ± 0,046 |
-| Logistic Regression | 0,815 ± 0,054 | 0,815 ± 0,082 | 0,783 ± 0,084 | 0,795 ± 0,060 | 0,886 ± 0,047 |
-| K-Nearest Neighbors | 0,811 ± 0,057 | 0,816 ± 0,081 | 0,768 ± 0,098 | 0,787 ± 0,070 | 0,867 ± 0,043 |
-| SVM (RBF) | 0,799 ± 0,055 | 0,784 ± 0,074 | 0,783 ± 0,085 | 0,780 ± 0,062 | 0,887 ± 0,043 |
-| Voting (LR+SVM+ET) | 0,800 ± 0,050 | 0,796 ± 0,076 | 0,771 ± 0,082 | 0,779 ± 0,055 | 0,894 ± 0,043 |
-| Gaussian Naive Bayes | 0,789 ± 0,050 | 0,767 ± 0,090 | 0,798 ± 0,100 | 0,776 ± 0,055 | 0,868 ± 0,058 |
-| Gradient Boosting | 0,785 ± 0,046 | 0,773 ± 0,049 | 0,753 ± 0,095 | 0,760 ± 0,061 | 0,864 ± 0,048 |
-| Decision Tree | 0,756 ± 0,059 | 0,747 ± 0,085 | 0,726 ± 0,086 | 0,732 ± 0,061 | 0,813 ± 0,058 |
-
-Extra Trees có F1 trung bình cao nhất (0,801 ± 0,063), nhưng các mô hình mạnh nằm trong vùng một sai số chuẩn. Sai số chuẩn của F1 đứng đầu là 0,062607/√15 = 0,016165; các mô hình trong ngưỡng gồm Extra Trees, Random Forest, Logistic Regression và KNN. Áp dụng quy tắc một sai số chuẩn cùng thứ tự độ đơn giản chọn **Logistic Regression** (C=1), thay vì chọn máy móc dòng F1 cao nhất. Điều này không khẳng định LR có hiệu năng tốt hơn các mô hình còn lại.
-
-### 5.2. Ngưỡng, hiệu chuẩn và holdout test
-
-Ngưỡng chọn là **0,2851**, tức ngưỡng cao nhất đạt recall mục tiêu 0,90 trên xác suất out-of-fold của train. Mô hình hiệu chuẩn sigmoid được fit trên train; Brier score trên holdout thay đổi từ **0,0831** (điểm thô) lên **0,0847** (điểm hiệu chuẩn), tức không cải thiện trong lần chia này. Đây là đánh giá trên 61 mẫu và không chứng minh hiệu chuẩn ngoài Cleveland.
-
-| Chỉ số | Kết quả test |
-|---|---:|
-| Accuracy | 0,836 (83,6%) |
-| Precision | 0,737 (73,7%) |
-| Recall/Sensitivity | 1,000 (100%) |
-| F1 | 0,848 (84,8%) |
-| ROC-AUC | 0,968 |
-
-Confusion matrix, hàng là nhãn thật và cột là nhãn dự đoán (`[[TN, FP], [FN, TP]]`):
+Confusion matrix của holdout, thứ tự [[TN, FP], [FN, TP]]:
 
 | | Dự đoán 0 | Dự đoán 1 |
 |---|---:|---:|
-| Thực tế 0 | 23 | 10 |
-| Thực tế 1 | 0 | 28 |
+| Thực tế 0 | 59 | 23 |
+| Thực tế 1 | 9 | 93 |
 
-Recall đạt 1,0 ở holdout này nhưng đi cùng 10 false positive trong 33 mẫu âm tính. Tập test nhỏ nên các chỉ số có thể biến động đáng kể; không suy rộng các con số này sang quần thể khác.
+Specificity holdout là 59/82 = **0,720**. Precision 0,802 tương ứng 93/116 dự đoán dương; có 23 false positive trong 82 mẫu âm. Holdout gồm 82 mẫu âm và 102 mẫu dương; các chỉ số có thể dao động đáng kể khi đổi cách chia. Brier score của điểm thô là **0,132815**; dự đoán hằng theo tỷ lệ dương của chính holdout có Brier khoảng 0,247. Giá trị thấp hơn mức nền trên tập này không chứng minh calibration tốt. Calibration không được chạy lại trong lần này, do đó báo cáo không nêu kết luận từ thí nghiệm hiệu chuẩn cũ. Holdout đã đổi do dùng stratify theo cohort và nhãn, nên không so trực tiếp AUC 0,885 với kết quả lần chạy trước. Brier 0,133 cũng không so trực tiếp với lần trước vì mô hình và test set đã đổi.
 
-`reports/results/permutation_importance.csv` ghi permutation importance theo F1 trên holdout ở các thuộc tính gốc. Với chỉ 61 mẫu, độ lệch chuẩn lớn; không biến nào vượt rõ hai lần độ lệch chuẩn (ca chỉ sát ngưỡng), nên chưa có cơ sở kết luận chắc chắn về biến quan trọng.
+### 4.3. Leave-one-cohort-out
 
-## 6. Lưu mô hình và xây dựng ứng dụng
+Hai ứng viên được đánh giá trên cùng các cohort. Mỗi model dùng ngưỡng riêng chọn từ xác suất OOF: 0,408271 cho SVM và 0,391239 cho Voting.
 
-### 6.1. Mô hình lưu
+| Ứng viên | Cleveland AUC | Hungary AUC | Switzerland AUC* | VA AUC | Trung bình Cleveland/Hungary/VA |
+|---|---:|---:|---:|---:|---:|
+| SVM (RBF) | 0,794 | 0,859 | 0,796 | 0,731 | 0,795 |
+| Voting (LR+SVM+ET) | 0,864 | 0,889 | 0,771 | 0,733 | 0,829 |
 
-Artifact `models/heart_disease_pipeline.joblib` là toàn bộ calibrator sigmoid bọc pipeline Logistic Regression đã fit bằng 5-fold calibration CV trên 303 dòng. Lưu cả pipeline giúp app áp dụng cùng phép biến đổi như lúc huấn luyện. Việc tải file joblib chỉ nên thực hiện với artifact tin cậy do thư viện pickle/joblib có rủi ro thực thi mã khi nạp file không tin cậy.
+*Switzerland có 8 mẫu âm nên AUC có bất định cao; không dùng để chọn giữa hai ứng viên.
 
-### 6.2. App minh họa
+Bảng dưới đây ghi Recall và Specificity ở ngưỡng của model được chọn, 0,391239.
 
-`src/heart_disease_classification/app.py` sử dụng Streamlit, tạo 4 khu vực:
+| Cohort giữ lại | n | Mẫu âm | Recall | Specificity | ROC-AUC |
+|---|---:|---:|---:|---:|---:|
+| Cleveland | 303 | 164 | 0,935 | 0,451 | 0,864 |
+| Hungary | 294 | 188 | 0,915 | 0,707 | 0,889 |
+| Switzerland | 123 | 8 | 0,826 | 0,500 | 0,771 |
+| VA Long Beach | 200 | 51 | 0,893 | 0,373 | 0,733 |
 
-1. **Tổng quan:** quy mô dữ liệu, mô hình đã chọn, metric cross-validation và test.
-2. **Khám phá dữ liệu:** xem một phần dữ liệu và biểu đồ EDA.
-3. **Đánh giá mô hình:** bảng so sánh 9 thuật toán, confusion matrix, ROC curve, hệ số mô hình.
-4. **Thử dự đoán minh họa:** nhập 13 thuộc tính theo mã hóa của bộ dữ liệu và gọi `predict_proba` rồi áp dụng ngưỡng đã chọn từ pipeline đã lưu.
+AUC ở Cleveland và Hungary lần lượt là 0,864 và 0,889; VA thấp hơn ở 0,733. Trong khi đó, specificity tại cùng ngưỡng là 0,451, 0,707 và 0,373, thấp hơn nhiều so với 0,720 trên holdout gộp. Specificity 0,451 nghĩa là hơn một nửa mẫu âm Cleveland bị dự đoán dương ở ngưỡng này. VA cũng có 748 ô đầu vào thiếu theo quy tắc pipeline (28,8%), trong đó 49 giá trị chol = 0 được chuyển thành missing; sự trùng hợp này chưa xác định missingness là nguyên nhân của AUC thấp hơn. Kết quả cho thấy khả năng xếp hạng mẫu dương cao hơn mẫu âm và khả năng chuyển giao một ngưỡng quyết định là hai thuộc tính khác nhau. Ngưỡng 0,391 được chọn từ train gộp có 55,3% mẫu dương; thay đổi tỷ lệ nền hoặc phân phối điểm theo cohort có thể làm ngưỡng không phù hợp. Dữ liệu hiện tại gợi ý cohort/score shift, nhưng chưa xác định nguyên nhân hay chứng minh lỗi chỉ nằm ở calibration.
 
-Streamlit hỗ trợ tạo ứng dụng dữ liệu tương tác bằng Python và chạy cục bộ bằng lệnh `streamlit run src/heart_disease_classification/app.py` [11].
+LOCO hiện có giới hạn quan trọng: estimator đưa vào LOCO đã được tune trên X_train, mà X_train có chứa một phần mẫu từ cohort đang giữ lại. Vì thế siêu tham số đã gián tiếp nhìn thấy dữ liệu của từng cohort; LOCO có thể lạc quan. AUC LOCO cũng được dùng để chọn giữa SVM và Voting, nên điểm của model được chọn không còn là đánh giá độc lập. Chênh lệch trung bình 0,829 so với 0,795 chỉ dựa trên ba cohort; điểm của Voting cao hơn ở Cleveland/Hungary nhưng gần như ngang SVM ở VA. Kết quả là hướng chọn cho đồ án, không phải bằng chứng Voting chắc chắn hơn SVM. KNN và Gradient Boosting cũng đủ điều kiện theo 1 SE F1 nhưng không được so LOCO trong bước hậu nghiệm này. Switzerland chỉ có 8 mẫu âm nên specificity và AUC của nhóm này rất không ổn định. Muốn có đánh giá nghiêm ngặt hơn cần lồng việc chọn siêu tham số và mô hình trong từng lần chia theo nhóm.
 
-### 6.3. Chạy ứng dụng
+### 4.4. Ablation ca, thal và slope
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-python -m src.heart_disease_classification.train_model
-streamlit run src/heart_disease_classification/app.py
-```
+Giữ nguyên siêu tham số Voting từ lần tune và cùng ngưỡng 0,391239, thay tiền xử lý để lần lượt bỏ các thuộc tính. Trung bình AUC chỉ tính Cleveland, Hungary và VA:
 
-Nếu chỉ muốn mở app dùng artifact đã đóng gói, có thể bỏ qua `python -m src.heart_disease_classification.train_model` miễn là file trong thư mục `models/` và `reports/results/` còn nguyên.
+| Thuộc tính bỏ | Cleveland/Hungary/VA: AUC trung bình |
+|---|---:|
+| Không bỏ | 0,829 |
+| ca, thal | 0,830 |
+| ca, thal, slope | 0,829 |
 
-## 7. Kết luận và hướng cải thiện
+Chênh lệch lớn nhất là 0,001, nhỏ hơn mức 0,02 xem là hòa trong phép kiểm tra này. Không thấy giảm AUC đo được khi bỏ ca và thal; kết quả cũng không cô lập riêng ảnh hưởng của slope. Tuy nhiên, với cùng ngưỡng 0,391, bỏ ca/thal làm specificity đổi từ 0,451 lên 0,530 ở Cleveland, từ 0,707 xuống 0,676 ở Hungary, và từ 0,373 xuống 0,275 ở VA. AUC gần như giữ nguyên nhưng hành vi tại ngưỡng thay đổi theo cohort. Vì siêu tham số không được tune lại, và chỉ có ba cohort trong trung bình, đây là kiểm tra độ nhạy tương đối chứ không chứng minh các thuộc tính không có tín hiệu. Có thể cân nhắc bỏ ca/thal để giảm phụ thuộc vào các cột thiếu nhiều, nhưng không nên ghép bộ thuộc tính mới với ngưỡng cũ mà chưa đánh giá lại. Pipeline chính vẫn giữ nguyên trong phiên bản này.
 
-Dự án đã xây dựng quy trình machine learning có thể tái lập từ dữ liệu đến app. Trong lần chạy hiện tại, quy tắc một sai số chuẩn chọn Logistic Regression; Extra Trees có F1 nested CV trung bình cao nhất, nhưng các mô hình mạnh gần tương đương. Với ngưỡng 0,2851, mô hình đạt accuracy 83,6% và recall 100% trên holdout test. Các giá trị này chỉ đánh giá khả năng phân lớp trên cách chia của bộ dữ liệu, không phải xác nhận mô hình có giá trị lâm sàng.
+## 5. Ứng dụng và artifacts
 
-Hướng cải thiện phù hợp nếu tiếp tục phát triển:
+App tải ngưỡng từ decision_threshold trong summary.json và áp dụng trực tiếp lên predict_proba. Khi thiếu khóa metadata, app mới dùng fallback 0,5. Đầu ra trên app được trình bày là điểm sàng lọc tương đối trên thang 0–1, không phải xác suất bệnh đã hiệu chuẩn. Voting dùng class_weight cân bằng lớp; Brier 0,133 không đủ để khẳng định xác suất được hiệu chuẩn tốt. Các kết quả lần chạy và artifact:
 
-- Thu thập hoặc dùng bộ dữ liệu độc lập mới để external validation.
-- Tối ưu siêu tham số chỉ trong cross-validation, ví dụ `GridSearchCV` lồng trong quy trình train.
-- Phân tích precision-recall curve và quyết định ngưỡng theo chi phí false negative/false positive đã được chuyên gia xác định.
-- Kiểm tra calibration, sensitivity/specificity theo nhóm, khoảng tin cậy, và khả năng tổng quát giữa các cơ sở y tế.
-- Bắt buộc có thẩm định lâm sàng, quản trị dữ liệu và phê duyệt chuyên môn trước bất kỳ ý định sử dụng thực tế nào.
+- summary.json: cấu hình, ngưỡng, số liệu CV/holdout và số missing sau recode.
+- model_comparison.csv: đầy đủ các metric nested CV của 9 ứng viên.
+- loco_model_comparison.csv: so sánh AUC LOCO của SVM và Voting theo cohort.
+- loco_missingness_ablation.csv: kết quả ablation với siêu tham số giữ nguyên.
+- holdout_predictions.csv: nhãn thật, dự đoán và điểm mô hình của từng dòng test.
+- leave_one_cohort_out.csv: metric theo cohort.
+- models/heart_disease_pipeline.joblib: pipeline Voting được fit lại trên toàn bộ 920 mẫu để dùng trong app.
+- reports/figures/: biểu đồ được sinh bởi script huấn luyện.
+
+Chạy lại pipeline:
+
+    .\.venv\Scripts\python.exe -m src.heart_disease_classification.train_model
+
+Khởi động app:
+
+    .\.venv\Scripts\streamlit.exe run src/heart_disease_classification/app.py
+
+## 6. Kết luận và giới hạn
+
+Trong lần chạy này, bốn mô hình nằm trong vùng 1 SE F1. Sau khi xem kết quả CV, quy tắc đơn giản ban đầu được đổi hậu nghiệm để so sánh SVM và Voting qua AUC LOCO ở ba cohort; phép so sánh chọn Voting nhưng không bao gồm KNN/Gradient Boosting. Holdout đạt recall 0,912 ở ngưỡng 0,391239, cùng specificity 0,720 và 23 false positive. CV Recall được tính ở ngưỡng 0,5, nên không so trực tiếp với holdout Recall. LOCO cho thấy AUC khá tốt ở Cleveland/Hungary nhưng ngưỡng cố định cho specificity thấp; VA là cohort yếu nhất.
+
+Ablation thiếu dữ liệu tạo AUC trung bình 0,829 khi giữ tất cả thuộc tính, 0,830 khi bỏ ca/thal, và 0,829 khi bỏ thêm slope. Các chênh lệch đều dưới 0,02; phép thử không cho thấy mức giảm rõ ràng, nhưng không đủ để chứng minh các biến không có ích. Pipeline chính giữ nguyên cho lần đóng gói này.
+
+Bộ dữ liệu cũ và khác biệt giữa các cohort hạn chế khả năng tổng quát hóa. Chưa có external validation độc lập, kiểm định tiến cứu, đánh giá calibration mới hoặc thẩm định lâm sàng. Điểm mô hình không phải xác suất bệnh thực tế và app chỉ có mục đích học tập.
 
 ## Tài liệu tham khảo
 
-1. UCI Machine Learning Repository, **Heart Disease**. https://archive.ics.uci.edu/dataset/45/heart+disease
-2. UCI Machine Learning Repository, **Heart Disease - Additional Variable Information**. https://archive.ics.uci.edu/dataset/45/heart+disease
-3. scikit-learn, **Logistic Regression - Linear Models user guide**. https://scikit-learn.org/stable/modules/linear_model.html
-4. scikit-learn, **Decision Trees user guide**. https://scikit-learn.org/stable/modules/tree.html
-5. scikit-learn, **Ensemble methods user guide**. https://scikit-learn.org/stable/modules/ensemble.html
-6. scikit-learn, **Support Vector Machines user guide**. https://scikit-learn.org/stable/modules/svm.html
-7. scikit-learn, **Nearest Neighbors user guide**. https://scikit-learn.org/stable/modules/neighbors.html
-8. scikit-learn, **Naive Bayes user guide**. https://scikit-learn.org/stable/modules/naive_bayes.html
-9. scikit-learn, **f1_score documentation**. https://scikit-learn.org/stable/modules/generated/sklearn.metrics.f1_score.html
-10. scikit-learn, **roc_auc_score documentation**. https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_auc_score.html
-11. Streamlit, **Get started / Create an app**. https://docs.streamlit.io/get-started/tutorials/create-an-app
-
-
-## 10. Mở rộng phân tích: sử dụng các tập dữ liệu processed trong gói UCI
-
-Ngoài Cleveland, gói UCI được cung cấp còn có các tập processed Hungary, Switzerland và VA Long Beach. Báo cáo đã bổ sung `reports/results/multi_cohort_dataset_audit.csv` và `.json` để tổng hợp toàn bộ bốn nhóm có cùng cấu trúc 14 cột. Quy ước nhãn mô tả ở bảng là `num > 0` (dương) so với `num = 0` (âm), tương tự thiết lập nhị phân của thí nghiệm Cleveland.
-
-| Nhóm dữ liệu | Số mẫu | num > 0 | num = 0 | Tỷ lệ num > 0 | Ô thiếu ở 13 thuộc tính đầu vào |
-|---|---:|---:|---:|---:|---:|
-| United States – Cleveland | 303 | 139 | 164 | 45.87% | 6 (0.15%) |
-| Hungary | 294 | 106 | 188 | 36.05% | 782 (20.46%) |
-| Switzerland | 123 | 115 | 8 | 93.50% | 273 (17.07%) |
-| United States – VA Long Beach | 200 | 149 | 51 | 74.50% | 698 (26.85%) |
-
-Tổng cộng bốn tập có **920 mẫu**. Tỷ lệ `num > 0` khác biệt đáng kể giữa các tập: Cleveland 45.87%, Hungary 36.05%, Switzerland 93.50%, VA Long Beach 74.50%. Đây là tỷ lệ nhãn trong các tập được thu thập, **không phải** tỷ lệ hiện mắc đại diện cho dân số từng quốc gia. Các tập cũng khác nhau về độ thiếu dữ liệu; Hungary có 20.46%, Switzerland 17.07% và VA Long Beach 26.85% ô đầu vào bị thiếu. Điều này cảnh báo không nên gộp dữ liệu thô rồi diễn giải kết quả như một quần thể đồng nhất.
-
-### Vì sao mô hình dự đoán chính vẫn dựa trên Cleveland?
-
-Mô hình và các chỉ số đánh giá chính vẫn giữ nguyên thiết lập Cleveland để duy trì tính tái lập và tránh đưa ra tuyên bố hiệu năng mới khi chưa thiết kế/kiểm định thí nghiệm đa tập phù hợp. Phân tích bốn tập hiện được dùng cho **tổng quan dữ liệu**, chưa phải một mô hình đã được huấn luyện và xác thực đa quốc gia. Trộn các tập có thể gây rò rỉ nguồn/quần thể, lệch phân phối, thiếu dữ liệu không đồng đều và khác biệt quy trình đo lường. Bước tiếp theo đúng về phương pháp là đánh giá ngoài mẫu theo từng cohort (train trên cohort này, test trên cohort khác), báo cáo khoảng tin cậy và hiệu chuẩn, thay vì chỉ báo cáo một điểm số gộp.
-
-## 11. Những gì đã cập nhật trong phiên bản này
-
-- Dùng nested CV với tuning siêu tham số cho 9 thuật toán, có thêm soft voting.
-- Chọn tiền xử lý qua ablation, hiệu chuẩn sigmoid và chọn ngưỡng theo recall mục tiêu bằng xác suất OOF của train.
-- Báo cáo permutation importance trên thuộc tính gốc và chỉ số Brier trước/sau hiệu chuẩn.
-- Bỏ trường quốc tịch khỏi form vì không có dữ liệu quốc tịch phù hợp để huấn luyện hoặc kiểm định.
-- Luồng huấn luyện hiện gộp cả bốn cohort UCI (Cleveland, Hungary, Switzerland, VA Long Beach). Các chỉ số và mô hình đã lưu trong báo cáo này được tạo theo thiết lập Cleveland cũ; cần chạy lại huấn luyện để cập nhật kết quả cho dữ liệu gộp. Holdout ngẫu nhiên gộp không thay thế đánh giá tách cohort hoặc kiểm định lâm sàng.
-- Các giới hạn y tế được nhắc lại: điểm mô hình không phải xác suất lâm sàng, app chỉ dùng cho học tập/minh họa.
+1. UCI Machine Learning Repository, Heart Disease: https://archive.ics.uci.edu/dataset/45/heart+disease
+2. scikit-learn, Logistic Regression: https://scikit-learn.org/stable/modules/linear_model.html
+3. scikit-learn, Decision Trees: https://scikit-learn.org/stable/modules/tree.html
+4. scikit-learn, Ensemble methods: https://scikit-learn.org/stable/modules/ensemble.html
+5. scikit-learn, Support Vector Machines: https://scikit-learn.org/stable/modules/svm.html
+6. scikit-learn, Nearest Neighbors: https://scikit-learn.org/stable/modules/neighbors.html
+7. scikit-learn, Naive Bayes: https://scikit-learn.org/stable/modules/naive_bayes.html
+8. scikit-learn, f1_score: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.f1_score.html
+9. scikit-learn, roc_auc_score: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_auc_score.html
+10. Streamlit, Create an app: https://docs.streamlit.io/get-started/tutorials/create-an-app

@@ -22,8 +22,8 @@
     "1": 509
   },
   "missing_values": {
-    "trestbps": 59,
-    "chol": 30,
+    "trestbps": 60,
+    "chol": 202,
     "fbs": 90,
     "restecg": 2,
     "thalach": 55,
@@ -36,33 +36,58 @@
   "target_definition": "0 = num == 0; 1 = num > 0 (gộp các mức gốc 1-4 thành lớp có ghi nhận bệnh)",
   "train_samples": 736,
   "test_samples": 184,
-  "split": "train_test_split(test_size=0.20, stratify=y, random_state=42)",
+  "split": "train_test_split(test_size=0.20, stratify=cohort_and_target, random_state=42)",
   "cross_validation": "Nested: outer RepeatedStratifiedKFold(5x3), inner GridSearchCV 5-fold, scoring=f1",
-  "selection_rule": "Trong các mô hình có F1 CV không kém mô hình tốt nhất quá 1 sai số chuẩn, chọn mô hình đơn giản nhất.",
-  "decision_threshold": 0.42857142857142855,
+  "selection_rule": "Quy tắc hậu nghiệm: trong nhóm 1 SE F1, so sánh SVM/Voting bằng ROC-AUC LOCO trung bình ở Cleveland, Hungary và VA Long Beach; nếu không có ứng viên nào thì dùng ROC-AUC CV cao nhất.",
+  "selection_post_hoc": true,
+  "eligible_models": [
+    "K-Nearest Neighbors",
+    "Voting (LR+SVM+ET)",
+    "SVM (RBF)",
+    "Gradient Boosting"
+  ],
+  "loco_finalists": [
+    "SVM (RBF)",
+    "Voting (LR+SVM+ET)"
+  ],
+  "loco_candidate_scope_note": "KNN và Gradient Boosting cũng đủ điều kiện theo 1 SE F1 nhưng không được đưa vào so sánh LOCO cặp SVM/Voting; do đó đây không phải lựa chọn toàn cục giữa mọi mô hình đủ điều kiện.",
+  "loco_selection_cohort_auc_means": {
+    "SVM (RBF)": 0.7948722342026006,
+    "Voting (LR+SVM+ET)": 0.8285799826006107
+  },
+  "selection_se": 0.010967996472544731,
+  "decision_threshold": 0.391239246180698,
   "threshold_rule": "Ngưỡng cao nhất đạt recall >= 0.9 trên xác suất out-of-fold của train",
-  "calibration": "Đã thử CalibratedClassifierCV(sigmoid): Brier 0.0831 -> 0.0847, không cải thiện nên không dùng",
-  "brier_raw": 0.11856699201419697,
-  "best_params": "{'model__n_neighbors': 7, 'model__weights': 'uniform'}",
-  "selected_model": "K-Nearest Neighbors",
+  "brier_raw": 0.13281466176606507,
+  "loco_result_file": "reports\\results\\leave_one_cohort_out.csv",
+  "loco_model_comparison_file": "reports\\results\\loco_model_comparison.csv",
+  "loco_missingness_ablation_file": "reports\\results\\loco_missingness_ablation.csv",
+  "loco_missingness_ablation_mean_auc": {
+    "none": 0.8285799826006107,
+    "ca+thal": 0.8300344601953067,
+    "ca+thal+slope": 0.8294017674207513
+  },
+  "loco_caveat": "Ước lượng LOCO có thể lạc quan vì siêu tham số được chọn trên train có chứa các cohort bị giữ lại, và AUC LOCO cũng được dùng để chọn giữa các ứng viên nên không phải ước lượng độc lập; Switzerland chỉ có 8 mẫu âm nên specificity/AUC không ổn định.",
+  "best_params": "{'model__lr__C': 1, 'model__svm__C': 1}",
+  "selected_model": "Voting (LR+SVM+ET)",
   "chosen_cv_metrics": {
-    "accuracy": 0.8148280933995219,
-    "precision": 0.8180181460013812,
-    "recall": 0.8583559168925022,
-    "f1": 0.8369709239580735,
-    "roc_auc": 0.874502655162095
+    "accuracy": 0.8065974137402708,
+    "precision": 0.8214959563373047,
+    "recall": 0.8352504265783398,
+    "f1": 0.8262896365986453,
+    "roc_auc": 0.8869611618934111
   },
   "chosen_test_metrics": {
-    "accuracy": 0.8152173913043478,
-    "precision": 0.788135593220339,
+    "accuracy": 0.8260869565217391,
+    "precision": 0.8017241379310345,
     "recall": 0.9117647058823529,
-    "f1": 0.8454545454545455,
-    "roc_auc": 0.9050095648015304
+    "f1": 0.8532110091743119,
+    "roc_auc": 0.8852223816355811
   },
   "chosen_test_confusion_matrix": [
     [
-      57,
-      25
+      59,
+      23
     ],
     [
       9,
@@ -71,28 +96,28 @@
   ],
   "chosen_test_classification_report": {
     "Không ghi nhận bệnh": {
-      "precision": 0.8636363636363636,
-      "recall": 0.6951219512195121,
-      "f1-score": 0.7702702702702703,
+      "precision": 0.8676470588235294,
+      "recall": 0.7195121951219512,
+      "f1-score": 0.7866666666666666,
       "support": 82.0
     },
     "Có ghi nhận bệnh": {
-      "precision": 0.788135593220339,
+      "precision": 0.8017241379310345,
       "recall": 0.9117647058823529,
-      "f1-score": 0.8454545454545455,
+      "f1-score": 0.8532110091743119,
       "support": 102.0
     },
-    "accuracy": 0.8152173913043478,
+    "accuracy": 0.8260869565217391,
     "macro avg": {
-      "precision": 0.8258859784283513,
-      "recall": 0.8034433285509326,
-      "f1-score": 0.8078624078624079,
+      "precision": 0.834685598377282,
+      "recall": 0.8156384505021521,
+      "f1-score": 0.8199388379204893,
       "support": 184.0
     },
     "weighted avg": {
-      "precision": 0.82178267568835,
-      "recall": 0.8152173913043478,
-      "f1-score": 0.8119485097745966,
+      "precision": 0.8311028309374725,
+      "recall": 0.8260869565217391,
+      "f1-score": 0.8235553782741656,
       "support": 184.0
     }
   },

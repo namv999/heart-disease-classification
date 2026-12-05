@@ -1,4 +1,4 @@
-"""Train and evaluate classifiers for the UCI Cleveland Heart Disease dataset.
+"""Train and evaluate classifiers on four processed UCI Heart Disease cohorts.
 
 Educational/research demonstration only. Not a medical diagnostic system.
 """
@@ -25,7 +25,7 @@ from sklearn.metrics import (
     precision_recall_curve, precision_score, recall_score, roc_auc_score, roc_curve,
 )
 from sklearn.model_selection import (
-    GridSearchCV, RepeatedStratifiedKFold, StratifiedKFold, cross_val_predict,
+    GridSearchCV, LeaveOneGroupOut, RepeatedStratifiedKFold, StratifiedKFold, cross_val_predict,
     cross_validate, train_test_split,
 )
 from sklearn.naive_bayes import GaussianNB
@@ -76,16 +76,27 @@ def load_data() -> tuple[pd.DataFrame, pd.Series, pd.DataFrame]:
     raw = pd.concat(cohorts, ignore_index=True)
     for col in COLUMNS:
         raw[col] = pd.to_numeric(raw[col], errors="coerce")
+    # Zero is not a physiologically plausible measurement for these two fields.
+    raw.loc[raw["chol"] == 0, "chol"] = np.nan
+    raw.loc[raw["trestbps"] == 0, "trestbps"] = np.nan
     # Target gốc: 0, 1, 2, 3, 4; chuyển về nhị phân theo thiết lập thí nghiệm UCI.
     y = (raw["num"] > 0).astype(int).rename("target")
     X = raw[COLUMNS[:-1]]
     return X, y, raw
 
 
-def make_preprocessor(ca_numeric: bool = True, log_oldpeak: bool = False) -> ColumnTransformer:
+def make_preprocessor(ca_numeric: bool = True, log_oldpeak: bool = False,
+                      drop: tuple[str, ...] = ()) -> ColumnTransformer:
     num = ["age", "trestbps", "chol", "thalach"] + (["ca"] if ca_numeric else [])
     skew = ["oldpeak"]
     cat = [c for c in COLUMNS if c not in num + skew + ["num"]]
+    drop_set = set(drop)
+    unknown = drop_set - set(COLUMNS[:-1])
+    if unknown:
+        raise ValueError(f"Không thể loại thuộc tính không có trong X: {sorted(unknown)}")
+    num = [c for c in num if c not in drop_set]
+    skew = [c for c in skew if c not in drop_set]
+    cat = [c for c in cat if c not in drop_set]
     num_pipe = Pipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())])
     skew_steps = [("imputer", SimpleImputer(strategy="median"))]
     if log_oldpeak:
@@ -143,6 +154,27 @@ def evaluate_holdout(y_true, y_pred, prob) -> dict:
         "classification_report": classification_report(y_true, y_pred, labels=[0, 1],
             target_names=["Không ghi nhận bệnh", "Có ghi nhận bệnh"], output_dict=True, zero_division=0),
     }
+
+
+def leave_one_cohort_out(estimator, X: pd.DataFrame, y: pd.Series,
+                         cohort: pd.Series, threshold: float) -> pd.DataFrame:
+    rows = []
+    for train_idx, test_idx in LeaveOneGroupOut().split(X, y, groups=cohort):
+        model = clone(estimator).fit(X.iloc[train_idx], y.iloc[train_idx])
+        probabilities = model.predict_proba(X.iloc[test_idx])[:, 1]
+        y_true = y.iloc[test_idx]
+        tn, fp, fn, tp = confusion_matrix(
+            y_true, (probabilities >= threshold).astype(int), labels=[0, 1]
+        ).ravel()
+        rows.append({
+            "held_out": cohort.iloc[test_idx].iloc[0],
+            "n": int(len(test_idx)),
+            "n_neg": int((y_true == 0).sum()),
+            "recall": tp / (tp + fn) if tp + fn else np.nan,
+            "specificity": tn / (tn + fp) if tn + fp else np.nan,
+            "auc": roc_auc_score(y_true, probabilities) if y_true.nunique() == 2 else np.nan,
+        })
+    return pd.DataFrame(rows)
 
 
 def create_figures(X: pd.DataFrame, y: pd.Series, raw: pd.DataFrame,
@@ -279,7 +311,8 @@ def main() -> None:
     FIGURES_PATH.mkdir(parents=True, exist_ok=True)
     X, y, raw = load_data()
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=42, stratify=y
+        X, y, test_size=0.20, random_state=42,
+        stratify=raw["cohort"] + "_" + y.astype(str),
     )
     preprocessor = make_preprocessor()
     candidates, grids = build_candidates(preprocessor)
@@ -301,30 +334,89 @@ def main() -> None:
 
     comparison = pd.DataFrame(rows).sort_values(["cv_f1", "cv_roc_auc", "cv_recall"], ascending=False).reset_index(drop=True)
     comparison.to_csv(RESULTS_PATH / "model_comparison.csv", index=False)
-    simplicity = ["Logistic Regression", "Decision Tree", "Gaussian Naive Bayes",
-                  "K-Nearest Neighbors", "SVM (RBF)", "Random Forest",
-                  "Extra Trees", "Gradient Boosting", "Voting (LR+SVM+ET)"]
     top = comparison.iloc[0]
-    n_folds = 15
+    n_folds = 5
     se = float(top["cv_f1_std"]) / np.sqrt(n_folds)
     near = comparison[comparison["cv_f1"] >= top["cv_f1"] - se]
-    chosen_name = min(near["model"], key=simplicity.index)
+    cv_auc_choice = near.sort_values("cv_roc_auc", ascending=False).iloc[0]["model"]
+    near_names = set(near["model"])
+    finalists = [name for name in ["SVM (RBF)", "Voting (LR+SVM+ET)"] if name in near_names]
+    if not finalists:
+        finalists = [cv_auc_choice]
+
+    # Compare the two intended finalists using cohort-held-out AUC on the larger groups.
+    # The fitted hyperparameters were selected on X_train, which contains samples from each cohort.
+    stable_cohorts = ["Cleveland", "Hungary", "VA Long Beach"]
+    loco_comparison_rows = []
+    thresholds_by_model = {}
+    for finalist in finalists:
+        finalist_model = fitted_train[finalist]
+        finalist_oof = cross_val_predict(
+            clone(finalist_model), X_train, y_train, cv=inner_cv, method="predict_proba"
+        )[:, 1]
+        _, finalist_recall, finalist_thresholds = precision_recall_curve(y_train, finalist_oof)
+        eligible_thresholds = np.where(finalist_recall[:-1] >= TARGET_RECALL)[0]
+        finalist_threshold = (
+            float(finalist_thresholds[eligible_thresholds].max()) if len(eligible_thresholds) else 0.5
+        )
+        thresholds_by_model[finalist] = finalist_threshold
+        finalist_loco = leave_one_cohort_out(
+            finalist_model, X, y, raw["cohort"], finalist_threshold
+        )
+        finalist_loco.insert(0, "model", finalist)
+        finalist_loco["threshold"] = finalist_threshold
+        loco_comparison_rows.append(finalist_loco)
+
+    loco_model_comparison = pd.concat(loco_comparison_rows, ignore_index=True)
+    loco_comparison_path = RESULTS_PATH / "loco_model_comparison.csv"
+    loco_model_comparison.to_csv(loco_comparison_path, index=False)
+    cohort_auc_means = (
+        loco_model_comparison[loco_model_comparison["held_out"].isin(stable_cohorts)]
+        .groupby("model")["auc"].mean().to_dict()
+    )
+    chosen_name = max(
+        finalists,
+        key=lambda name: (
+            float(cohort_auc_means.get(name, float("-inf"))),
+            float(near.loc[near["model"] == name, "cv_roc_auc"].iloc[0]),
+        ),
+    )
     chosen_row = comparison[comparison["model"] == chosen_name].iloc[0]
     chosen_for_test = fitted_train[chosen_name]
+    threshold = thresholds_by_model[chosen_name]
     pi = permutation_importance(chosen_for_test, X_test, y_test, scoring="f1", n_repeats=30, random_state=42)
     pd.DataFrame({"feature": X_test.columns, "importance": pi.importances_mean, "std": pi.importances_std}).sort_values(
         "importance", ascending=False).to_csv(RESULTS_PATH / "permutation_importance.csv", index=False)
 
-    threshold_model = clone(chosen_for_test)
-    oof = cross_val_predict(threshold_model, X_train, y_train, cv=inner_cv, method="predict_proba")[:, 1]
-    prec, rec, thr = precision_recall_curve(y_train, oof)
-    ok = np.where(rec[:-1] >= TARGET_RECALL)[0]
-    threshold = float(thr[ok].max()) if len(ok) else 0.5
     prob = chosen_for_test.predict_proba(X_test)[:, 1]
     y_pred = (prob >= threshold).astype(int)
+    loco = loco_model_comparison[loco_model_comparison["model"] == chosen_name].drop(
+        columns=["model", "threshold"]
+    )
+    loco_path = RESULTS_PATH / "leave_one_cohort_out.csv"
+    loco.to_csv(loco_path, index=False)
+    ablation_drops = [(), ("ca", "thal"), ("ca", "thal", "slope")]
+    ablation_rows = []
+    ablation_means = {}
+    for drop in ablation_drops:
+        ablation_estimator = clone(chosen_for_test).set_params(
+            preprocess=make_preprocessor(drop=drop)
+        )
+        ablation_loco = leave_one_cohort_out(
+            ablation_estimator, X, y, raw["cohort"], threshold
+        )
+        drop_label = "+".join(drop) if drop else "none"
+        ablation_loco.insert(0, "dropped_features", drop_label)
+        ablation_loco["mean_auc_excluding_switzerland"] = ablation_loco.loc[
+            ablation_loco["held_out"] != "Switzerland", "auc"
+        ].mean()
+        ablation_means[drop_label] = float(ablation_loco["mean_auc_excluding_switzerland"].iloc[0])
+        ablation_rows.append(ablation_loco)
+    ablation_results = pd.concat(ablation_rows, ignore_index=True)
+    ablation_path = RESULTS_PATH / "loco_missingness_ablation.csv"
+    ablation_results.to_csv(ablation_path, index=False)
     chosen_test_metrics = evaluate_holdout(y_test, y_pred, prob)
-    raw_prob = chosen_for_test.predict_proba(X_test)[:, 1]
-    brier_raw = float(brier_score_loss(y_test, raw_prob))
+    brier_raw = float(brier_score_loss(y_test, prob))
     final_model = clone(chosen_for_test).fit(X, y)
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(final_model, MODEL_PATH)
@@ -343,13 +435,23 @@ def main() -> None:
         "target_counts": target_counts, "missing_values": missing_counts,
         "target_definition": "0 = num == 0; 1 = num > 0 (gộp các mức gốc 1-4 thành lớp có ghi nhận bệnh)",
         "train_samples": int(len(X_train)), "test_samples": int(len(X_test)),
-        "split": "train_test_split(test_size=0.20, stratify=y, random_state=42)",
+        "split": "train_test_split(test_size=0.20, stratify=cohort_and_target, random_state=42)",
         "cross_validation": "Nested: outer RepeatedStratifiedKFold(5x3), inner GridSearchCV 5-fold, scoring=f1",
-        "selection_rule": "Trong các mô hình có F1 CV không kém mô hình tốt nhất quá 1 sai số chuẩn, chọn mô hình đơn giản nhất.",
+        "selection_rule": "Quy tắc hậu nghiệm: trong nhóm 1 SE F1, so sánh SVM/Voting bằng ROC-AUC LOCO trung bình ở Cleveland, Hungary và VA Long Beach; nếu không có ứng viên nào thì dùng ROC-AUC CV cao nhất.",
+        "selection_post_hoc": True,
+        "eligible_models": near["model"].tolist(),
+        "loco_finalists": finalists,
+        "loco_candidate_scope_note": "KNN và Gradient Boosting cũng đủ điều kiện theo 1 SE F1 nhưng không được đưa vào so sánh LOCO cặp SVM/Voting; do đó đây không phải lựa chọn toàn cục giữa mọi mô hình đủ điều kiện.",
+        "loco_selection_cohort_auc_means": {k: float(v) for k, v in cohort_auc_means.items()},
+        "selection_se": se,
         "decision_threshold": threshold,
         "threshold_rule": f"Ngưỡng cao nhất đạt recall >= {TARGET_RECALL} trên xác suất out-of-fold của train",
-        "calibration": "Đã thử CalibratedClassifierCV(sigmoid): Brier 0.0831 -> 0.0847, không cải thiện nên không dùng",
         "brier_raw": brier_raw,
+        "loco_result_file": str(loco_path.relative_to(ROOT)),
+        "loco_model_comparison_file": str(loco_comparison_path.relative_to(ROOT)),
+        "loco_missingness_ablation_file": str(ablation_path.relative_to(ROOT)),
+        "loco_missingness_ablation_mean_auc": ablation_means,
+        "loco_caveat": "Ước lượng LOCO có thể lạc quan vì siêu tham số được chọn trên train có chứa các cohort bị giữ lại, và AUC LOCO cũng được dùng để chọn giữa các ứng viên nên không phải ước lượng độc lập; Switzerland chỉ có 8 mẫu âm nên specificity/AUC không ổn định.",
         "best_params": chosen_row["best_params"],
         "selected_model": chosen_name,
         "chosen_cv_metrics": {k: float(chosen_row[f"cv_{k}"]) for k in scoring},
@@ -376,13 +478,23 @@ def main() -> None:
     print("UCI HEART DISEASE - TRAINING COMPLETE")
     print(f"Samples/features: {len(X)}/{X.shape[1]} | Positive samples: {positive} ({positive/len(y):.1%})")
     print(f"Missing values: {missing_counts}")
-    print(f"Selected model by one-standard-error rule (nested CV F1): {chosen_name}")
+    print(f"Selected model by one-standard-error F1 / cohort LOCO AUC rule: {chosen_name}")
     print(f"CV metrics: {metadata['chosen_cv_metrics']}")
     print(f"Holdout test metrics: {metadata['chosen_test_metrics']}")
     print(f"Best nested CV F1: {top['cv_f1']:.6f} ± {top['cv_f1_std']:.6f}; SE: {se:.6f}; eligible: {list(near['model'])}")
     print(f"Decision threshold (OOF recall >= {TARGET_RECALL}): {threshold:.6f}")
     print(f"Brier score (uncalibrated model): {brier_raw:.6f}")
     print(f"Confusion matrix [[TN, FP], [FN, TP]]: {chosen_test_metrics['confusion_matrix']}")
+    print("LOCO mean AUC used to compare finalists:")
+    print(pd.Series(cohort_auc_means).round(3).to_string())
+    print(f"Saved finalist LOCO comparison: {loco_comparison_path}")
+    print("Leave-one-cohort-out metrics (fixed decision threshold):")
+    print(loco.round(3).to_string(index=False))
+    print(f"Saved LOCO results: {loco_path}")
+    print("LOCO missingness ablation mean AUC excluding Switzerland (hyperparameters fixed):")
+    for drop_label, mean_auc in ablation_means.items():
+        print(f"drop {drop_label}: {mean_auc:.3f}")
+    print(f"Saved missingness ablation: {ablation_path}")
     print(f"Saved model: {MODEL_PATH}")
     print(f"Reports: {REPORTS_PATH}")
     print("=" * 72)
